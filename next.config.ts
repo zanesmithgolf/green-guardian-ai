@@ -1,6 +1,9 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  outputFileTracingIncludes: {
+    '/api/courses': ['./data/courses.json', './data/zips.json'],
+  },
   turbopack: {},  // Empty to silence Turbopack
   webpack: (config, { isServer }) => {
     if (!isServer) {

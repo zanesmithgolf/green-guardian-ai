@@ -1,0 +1,12 @@
+Golf course records are a derived database from OpenGolfAPI (https://opengolfapi.org),
+which includes OpenStreetMap data © OpenStreetMap contributors.
+Licensed under the Open Database License (ODbL) 1.0:
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Missing postal codes were filled only when GeoNames listed the same city and state
+within 15 miles of the course. ZIP centroids used for that fill, and for searches
+of ZIP codes that have no course of their own, are from GeoNames
+(https://www.geonames.org/) under Creative Commons Attribution 4.0.
+
+This file is a bundled extract so location search works without an API key.
+It is a snapshot, not a live feed.

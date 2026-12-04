@@ -1,26 +1,8 @@
-'use client';
-
-import Link from 'next/link';
-import { useState } from 'react';
+import LocationSearch from '@/components/LocationSearch';
 
 export default function Home() {
-  const [zip, setZip] = useState('30004');  // Default to Alpharetta
-
-  const handleLocation = () => {
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const lat = position.coords.latitude;
-        const lon = position.coords.longitude;
-        window.location.href = `/dashboard?lat=${lat}&lon=${lon}`;
-      },
-      (err) => {
-        alert('Unable to get location: ' + err.message);
-      }
-    );
-  };
-
   return (
-    <main className="min-h-screen bg-[#F8FAF5] font-sans bg-[url('/background-graphic.png')] bg-cover bg-center bg-no-repeat">
+    <main className="min-h-screen bg-[#F8FAF5] font-sans text-gray-900 bg-[url('/background-graphic.png')] bg-cover bg-center bg-no-repeat">
       <div className="max-w-5xl mx-auto px-6 py-12">
         
         {/* Header / Logo */}
@@ -48,37 +30,17 @@ export default function Home() {
         </div>
 
         {/* Location Card */}
-        <div className="max-w-lg mx-auto bg-white rounded-3xl shadow-xl p-10">
+        <div className="max-w-lg mx-auto bg-white rounded-3xl shadow-xl p-10 text-gray-900">
           <h3 className="text-xl font-semibold mb-6 text-center">Enter Course Location</h3>
-          
-          <div className="space-y-6">
-            <div>
-              <label htmlFor="zip" className="block text-sm font-medium text-gray-600 mb-2">ZIP Code</label>
-              <input
-                id="zip"
-                name="zip"
-                type="text"
-                value={zip}
-                onChange={(e) => setZip(e.target.value)}
-                className="w-full px-5 py-4 border border-gray-200 rounded-2xl focus:outline-none focus:border-primary text-lg"
-              />
-            </div>
-
-            <Link href={`/dashboard?zip=${zip}`} className="block w-full bg-primary hover:bg-[#1e6b1e] transition-colors text-white font-semibold py-4 rounded-2xl text-lg shadow-lg shadow-green-900/20 text-center">
-              Get Turf Insights
-            </Link>
-          </div>
-
-          <div className="text-center mt-4">
-            <button onClick={handleLocation} className="text-sm text-primary hover:underline flex items-center gap-2 mx-auto">
-              📍 Use my current location
-            </button>
-          </div>
+          <LocationSearch variant="hero" initialQuery="30004" />
         </div>
 
         {/* Footer Disclaimer */}
-        <div className="text-center mt-16 text-gray-400 text-sm">
-          Recommendations are for guidance only • Always follow local regulations
+        <div className="text-center mt-16 text-gray-400 text-sm space-y-2">
+          <p>Recommendations are for guidance only • Always follow local regulations</p>
+          <p className="mx-auto max-w-lg">
+            Course locations © OpenStreetMap contributors via OpenGolfAPI (ODbL). ZIP centroids © GeoNames (CC BY 4.0).
+          </p>
         </div>
       </div>
     </main>
