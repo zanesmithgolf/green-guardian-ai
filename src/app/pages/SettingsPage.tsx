@@ -1,46 +1,55 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Settings, Leaf, DollarSign, Plus, X, Edit2, Check, Trash2,
   Gauge, Users2, Scissors, RotateCcw, Sparkles, MapPin, Search, Loader2
 } from "lucide-react";
 import { useApp, GrassConfig, BudgetEntry, CourseSettings } from "../App";
 import { computeEstimatedStimp, computeRecommendations } from "../utils/recommendations";
-
-// ── Location search (reused from OnboardingWizard) ─────────────────────────
-async function geocodeLocation(query: string): Promise<Array<{lat: number; lon: number; label: string}>> {
-  if (!query.trim()) return [];
-  const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=4&addressdetails=1`;
-  try {
-    const res = await fetch(url, { headers: { "User-Agent": "GreenGuardianAI/1.0" }, cache: "no-store" });
-    const data: any[] = await res.json();
-    return data.map(r => ({
-      lat: parseFloat(r.lat),
-      lon: parseFloat(r.lon),
-      label: [r.address?.city || r.address?.town || r.address?.county, r.address?.state, r.address?.country_code?.toUpperCase()].filter(Boolean).join(", ") || r.display_name.split(",").slice(0, 3).join(","),
-    }));
-  } catch { return []; }
-}
+import { searchGolfCourses, type CoursePick } from "../lib/golf-courses";
 
 function LocationPanel() {
-  const { courseLocation, setCourseLocation, accountCourse } = useApp();
+  const { courseLocation, setCourseLocation } = useApp();
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Array<{lat: number; lon: number; label: string}>>([]);
+  const [results, setResults] = useState<CoursePick[]>([]);
+  const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const search = async () => {
-    if (!query.trim()) { setError("Enter a course name, city, or zip code."); return; }
-    setLoading(true); setError(""); setResults([]);
-    const q = `${accountCourse ?? ""} ${query}`.trim();
-    const found = await geocodeLocation(q);
-    setLoading(false);
-    if (found.length === 0) setError("No results — try a different search (e.g. city + state).");
-    else setResults(found);
-  };
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2 && !/^\d{3,}$/.test(trimmed)) {
+      setResults([]);
+      setStatus("");
+      setError("");
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setLoading(true);
+      setError("");
+      try {
+        const found = await searchGolfCourses(trimmed);
+        if (cancelled) return;
+        setResults(found.results);
+        setStatus(found.label);
+        setError(found.results.length === 0 ? found.label : "");
+      } catch {
+        if (!cancelled) setError("Search is unavailable right now. Try again.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [query]);
 
-  const pick = (r: {lat: number; lon: number; label: string}) => {
-    setCourseLocation({ lat: r.lat, lon: r.lon, label: r.label });
+  const pick = (course: CoursePick) => {
+    setCourseLocation({ lat: course.lat, lon: course.lon, label: course.label });
     setResults([]);
+    setStatus("");
     setQuery("");
   };
 
@@ -62,34 +71,38 @@ function LocationPanel() {
       )}
 
       <p className="text-xs text-muted-foreground mb-3">
-        Search by city, state, or zip to update your weather coordinates. Be specific — include your state for the best match.
+        Search by ZIP code, city, or state. Pick a golf course to use its coordinates for live weather.
       </p>
 
       <div className="flex gap-2 mb-2">
         <input
           value={query}
           onChange={e => { setQuery(e.target.value); setError(""); }}
-          onKeyDown={e => e.key === "Enter" && search()}
-          placeholder="e.g. Alpharetta, GA or 30022"
+          placeholder="30517, Braselton, or Georgia"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          aria-label="Search golf courses by ZIP code, city, or state"
           className="flex-1 px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
         />
-        <button onClick={search} disabled={loading}
-          className="px-3 py-2 rounded-lg text-sm font-semibold text-white flex items-center gap-1.5 disabled:opacity-50"
+        <button type="button" className="px-3 py-2 rounded-lg text-sm font-semibold text-white flex items-center gap-1.5"
           style={{ background: "var(--primary)" }}>
           {loading ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
           Find
         </button>
       </div>
 
-      {error && <p className="text-xs mb-2" style={{ color: "#dc2626" }}>{error}</p>}
+      {loading && results.length === 0 && <p className="text-xs text-muted-foreground mb-2">Searching courses…</p>}
+      {error && <p className="text-xs mb-2" style={{ color: "#dc2626" }} role="status">{error}</p>}
+      {!error && status && results.length > 0 && <p className="text-xs text-muted-foreground mb-2" role="status">{status}</p>}
 
       {results.length > 0 && (
-        <div className="space-y-1 mt-2">
-          {results.map((r, i) => (
-            <button key={i} onClick={() => pick(r)}
+        <div className="space-y-1 mt-2 max-h-64 overflow-y-auto">
+          {results.map((course) => (
+            <button key={course.id} type="button" onClick={() => pick(course)}
               className="w-full text-left px-3 py-2 rounded-lg border border-border text-xs hover:bg-muted transition-colors">
-              <div className="font-semibold">{r.label}</div>
-              <div className="text-muted-foreground font-mono text-[10px]">{r.lat.toFixed(4)}, {r.lon.toFixed(4)}</div>
+              <div className="font-semibold">{course.name}</div>
+              <div className="text-muted-foreground">{course.place}</div>
             </button>
           ))}
         </div>

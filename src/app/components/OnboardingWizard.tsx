@@ -5,26 +5,30 @@ import {
 } from "lucide-react";
 import { StoredAccount, CourseLocation } from "../lib/storage";
 import { GrassConfig, CourseSettings, StaffMember } from "../App";
+import { searchGolfCourses } from "../lib/golf-courses";
 
-// ── Geocoding ─────────────────────────────────────────────────────────────────
 interface GeoResult {
-  lat: number; lon: number; label: string;
+  id: string;
+  lat: number;
+  lon: number;
+  label: string;
+  name: string;
+  place: string;
 }
 
-async function geocodeCourse(courseName: string, locationHint: string): Promise<GeoResult[]> {
-  const query = [courseName, locationHint].filter(Boolean).join(" ");
-  const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=4&addressdetails=1`;
-  try {
-    const res = await fetch(url, { headers: { "User-Agent": "GreenGuardianAI/1.0 (hal@chateauelan.com)" } });
-    const data: any[] = await res.json();
-    return data.map(r => ({
-      lat: parseFloat(r.lat),
-      lon: parseFloat(r.lon),
-      label: [r.address?.city || r.address?.town || r.address?.county, r.address?.state, r.address?.country_code?.toUpperCase()].filter(Boolean).join(", ") || r.display_name.split(",").slice(0, 3).join(","),
-    }));
-  } catch {
-    return [];
-  }
+async function findCourses(query: string): Promise<{ results: GeoResult[]; message: string }> {
+  const found = await searchGolfCourses(query);
+  return {
+    message: found.label,
+    results: found.results.map((course) => ({
+      id: course.id,
+      lat: course.lat,
+      lon: course.lon,
+      label: course.label,
+      name: course.name,
+      place: course.place,
+    })),
+  };
 }
 
 const GRASS_TYPES = [
@@ -82,29 +86,49 @@ export function OnboardingWizard({ account, onComplete }: Props) {
 
   // Auto-geocode the course name as soon as the wizard opens
   useEffect(() => {
+    let cancelled = false;
     const autoGeocode = async () => {
       setGeoLoading(true);
-      const results = await geocodeCourse(account.course, "");
+      const found = await findCourses(account.course);
+      if (cancelled) return;
       setGeoLoading(false);
-      if (results.length > 0) {
-        setGeoResults(results);
-        setSelectedLocation(results[0]);
+      if (found.results.length > 0) {
+        setGeoResults(found.results);
+        setSelectedLocation(found.results[0]);
       }
     };
     autoGeocode();
+    return () => { cancelled = true; };
   }, [account.course]);
 
+  useEffect(() => {
+    const trimmed = locationHint.trim();
+    if (trimmed.length < 2 && !/^\d{3,}$/.test(trimmed)) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setGeoLoading(true);
+      setGeoError("");
+      const found = await findCourses(trimmed);
+      if (cancelled) return;
+      setGeoLoading(false);
+      setGeoResults(found.results);
+      setGeoError(found.results.length === 0 ? found.message : "");
+      if (found.results[0]) setSelectedLocation(found.results[0]);
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [locationHint]);
+
   const runGeocode = async () => {
-    if (!locationHint.trim()) { setGeoError("Enter a city, state, or zip code to locate your course."); return; }
-    setGeoLoading(true); setGeoError(""); setGeoResults([]);
-    const results = await geocodeCourse(account.course, locationHint);
+    if (!locationHint.trim()) { setGeoError("Enter a ZIP code, city, or state to find your course."); return; }
+    setGeoLoading(true); setGeoError("");
+    const found = await findCourses(locationHint.trim());
     setGeoLoading(false);
-    if (results.length === 0) {
-      setGeoError("Location not found — try city + state (e.g. 'Atlanta, GA') or a zip code.");
-    } else {
-      setGeoResults(results);
-      setSelectedLocation(results[0]);
-    }
+    setGeoResults(found.results);
+    if (found.results.length === 0) setGeoError(found.message);
+    else setSelectedLocation(found.results[0]);
   };
 
   // Step 1: Grass types
@@ -229,6 +253,10 @@ export function OnboardingWizard({ account, onComplete }: Props) {
                     onChange={e => { setLocationHint(e.target.value); setGeoError(""); }}
                     onKeyDown={e => e.key === "Enter" && runGeocode()}
                     placeholder="e.g. Braselton, GA or 30517"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    aria-label="Search golf courses by ZIP code, city, or state"
                     className="flex-1 px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-green-200"
                   />
                   <button onClick={runGeocode} disabled={geoLoading}
@@ -247,15 +275,15 @@ export function OnboardingWizard({ account, onComplete }: Props) {
 
                 {/* Results list */}
                 {geoResults.length > 0 && (
-                  <div className="mt-2 space-y-1">
-                    {geoResults.map((r, i) => (
-                      <button key={i} onClick={() => setSelectedLocation(r)}
+                  <div className="mt-2 space-y-1 max-h-48 overflow-y-auto">
+                    {geoResults.map((r) => (
+                      <button key={r.id} type="button" onClick={() => setSelectedLocation(r)}
                         className="w-full text-left px-3 py-2 rounded-lg text-xs border transition-all"
                         style={selectedLocation?.lat === r.lat && selectedLocation?.lon === r.lon
                           ? { background: "#228B22", color: "white", borderColor: "#228B22" }
                           : { background: "white", borderColor: "#e2e8f0", color: "#374151" }}>
-                        <div className="font-semibold">{r.label}</div>
-                        <div className="opacity-60 font-mono text-[10px]">{r.lat.toFixed(4)}, {r.lon.toFixed(4)}</div>
+                        <div className="font-semibold">{r.name}</div>
+                        <div className="opacity-70">{r.place}</div>
                       </button>
                     ))}
                   </div>
