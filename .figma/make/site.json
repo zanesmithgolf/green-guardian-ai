@@ -1,0 +1,11 @@
+{
+  "title": "Green Guardian AI",
+  "description": "Designed for golf superintendents, this tool offers real-time turf management insights, including frost risk alerts and optimal spray schedules, enhancing course maintenance.",
+  "robots": {
+    "index": true
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
