@@ -1,36 +1,32 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Green Guardian AI
 
-## Getting Started
+Vite + React app for golf-course superintendents: live weather, frost and spray windows, chemical prescriptions, and crew scheduling. This is the Figma Make export that is live at [green-guardian-ai.vercel.app](https://green-guardian-ai.vercel.app).
 
-First, run the development server:
+The previous Next.js app is unchanged on the `legacy-nextjs` branch.
+
+## Requirements
+
+Node.js 22 and pnpm 10. Versions are pinned in `.mise.toml`. `package.json` allows the `esbuild` and `@tailwindcss/oxide` install scripts so pnpm 10 can run them.
+
+## Run
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+pnpm install
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The dev server listens on port 8443 (`PORT` overrides it).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Build
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+pnpm run build
+```
 
-## Learn More
+The production bundle is written to `dist/`.
 
-To learn more about Next.js, take a look at the following resources:
+## Deploy
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The Vercel project `green-guardian-ai` (team `zane-smiths-projects`) is linked to this repo, with framework Vite and output directory `dist`. `vercel.json` rewrites every path to `/index.html` so client-side routes resolve.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+A merge to `main` starts a production deploy and replaces the live site. Open a pull request and review the preview before merging.
