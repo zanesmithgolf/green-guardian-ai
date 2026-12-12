@@ -14,6 +14,8 @@ import {
   Leaf
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { GrassTypeCombobox } from './GrassTypeCombobox';
+import { turfLabel, turfProfile, turfSusceptible, type DiseaseKey } from '../lib/turfgrass';
 
 interface Recommendation {
   chemical: string;
@@ -30,7 +32,6 @@ interface Recommendation {
   conditionScore?: number; // Calculated score based on conditions
 }
 
-const GRASS_TYPES = ['Bermudagrass', 'Zoysiagrass', 'Tall Fescue', 'Creeping Bentgrass'];
 const WEATHER_CONDITIONS = ['Sunny & Hot (>85°F)', 'Warm (70-85°F)', 'Cool (50-70°F)', 'Cold (<50°F)'];
 const HUMIDITY_LEVELS = ['Low (<40%)', 'Moderate (40-60%)', 'High (60-80%)', 'Very High (>80%)'];
 const TURF_ISSUES = [
@@ -71,15 +72,48 @@ const scoreRecommendation = (
   if (weather.includes('>85°F') && issue === 'Pythium Blight') score += 12;
   if (weather.includes('70-85°F') && issue === 'Dollar Spot') score += 8;
 
-  // Grass type preferences
-  if (grassType === 'Bermudagrass') {
-    if (issue === 'Spring Dead Spot') score += 15;
-    if (issue === 'Dollar Spot') score += 10;
-    if (issue === 'Brown Patch') score += 8;
+  const issueKey: Record<string, DiseaseKey> = {
+    'Dollar Spot': 'dollar-spot',
+    'Brown Patch': 'brown-patch',
+    'Pythium Blight': 'pythium-blight',
+    'Spring Dead Spot': 'spring-dead-spot',
+    'Large Patch': 'large-patch',
+    'Take-All Root Rot': 'take-all',
+    'Gray Leaf Spot': 'gray-leaf-spot',
+    'Rust': 'rust',
+    'Summer Patch': 'summer-patch',
+  };
+  const turf = turfProfile(grassType);
+  const key = issueKey[issue];
+  if (key && turf.resolved) {
+    const warm = turf.physiology === 'warm' || turf.physiology === 'overseed-bermuda';
+    const susceptible = key === 'spring-dead-spot'
+      ? turf.sdsHost
+      : turfSusceptible(turf, key, warm ? 'warm' : 'cool') || turfSusceptible(turf, key, warm ? 'cool' : 'warm');
+    score += susceptible ? 12 : -30;
   }
 
   return score;
 };
+
+function issueFitsGrass(grassType: string, issue: string): boolean {
+  const issueKey: Record<string, DiseaseKey> = {
+    'Dollar Spot': 'dollar-spot',
+    'Brown Patch': 'brown-patch',
+    'Pythium Blight': 'pythium-blight',
+    'Spring Dead Spot': 'spring-dead-spot',
+    'Large Patch': 'large-patch',
+    'Take-All Root Rot': 'take-all',
+    'Gray Leaf Spot': 'gray-leaf-spot',
+    'Rust': 'rust',
+    'Summer Patch': 'summer-patch',
+  };
+  const key = issueKey[issue];
+  const turf = turfProfile(grassType);
+  if (!key || !turf.resolved) return true;
+  if (key === 'spring-dead-spot') return turf.sdsHost;
+  return turfSusceptible(turf, key, 'cool') || turfSusceptible(turf, key, 'warm');
+}
 
 // Atlanta-specific recommendations database
 const getRecommendations = (
@@ -486,16 +520,7 @@ export const ChemicalPrescription = () => {
                     <Leaf className="w-4 h-4 text-[#228B22]" />
                     Grass Type
                   </label>
-                  <select
-                    value={grassType}
-                    onChange={(e) => setGrassType(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:ring-2 focus:ring-[#228B22] focus:border-transparent outline-none transition-all"
-                  >
-                    <option value="">Select grass type...</option>
-                    {GRASS_TYPES.map(type => (
-                      <option key={type} value={type}>{type}</option>
-                    ))}
-                  </select>
+                  <GrassTypeCombobox ariaLabel="Grass type" value={grassType} onChange={setGrassType} />
                 </div>
 
                 {/* Weather Condition */}
@@ -630,8 +655,13 @@ export const ChemicalPrescription = () => {
                       <h3 className="font-bold text-emerald-900 text-lg mb-1">
                         {recommendations.length} Recommendation{recommendations.length > 1 ? 's' : ''} Found
                       </h3>
+                      {!issueFitsGrass(grassType, issue) && (
+                        <p className="text-sm text-amber-800 mb-2">
+                          {turfLabel(grassType)} is not a usual host for {issue}. Brown patch is a cool-season disease; bermudagrass and zoysiagrass get large patch in the 50–70°F soil window. Spring dead spot is a fall disease of bermudagrass.
+                        </p>
+                      )}
                       <p className="text-sm text-emerald-700 mb-2">
-                        For <strong>{grassType}</strong> experiencing <strong>{issue}</strong> in {weather} conditions with {humidity} humidity
+                        For <strong>{turfLabel(grassType)}</strong> experiencing <strong>{issue}</strong> in {weather} conditions with {humidity} humidity
                       </p>
                       <p className="text-xs text-emerald-600 font-medium">
                         Ranked by effectiveness for your specific conditions in Atlanta, GA

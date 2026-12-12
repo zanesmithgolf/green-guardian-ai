@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import {
   CloudSun, CloudRain, Cloud, Sun, Snowflake, Wind, Droplets, Thermometer,
   Zap, Eye, Gauge, Loader2, AlertCircle, AlertTriangle, ShieldCheck,
@@ -10,6 +10,7 @@ import {
 } from "recharts";
 import { useApp } from "../App";
 import { useLightning, fmtExpires } from "../hooks/useLightning";
+import { assessFrost } from "../lib/agronomy";
 
 // WMO code → icon type
 function codeToIcon(code: number): "sun" | "partly" | "cloud" | "rain" | "storm" | "snow" {
@@ -167,10 +168,16 @@ function LightningTracker({ lat, lon }: { lat?: number; lon?: number }) {
   );
 }
 
-function FrostDelayCard({ airTemp, soilTempOverride }: { airTemp: number; soilTempOverride: number | null }) {
-  const [groundTemp, setGroundTemp] = useState<number>(soilTempOverride ?? 38);
-  useEffect(() => { if (soilTempOverride !== null) setGroundTemp(soilTempOverride); }, [soilTempOverride]);
-  const isFrostRisk = groundTemp <= 36 && airTemp <= 40;
+function FrostDelayCard({ airTemp, soilTempOverride, windMph, cloudCover }: { airTemp: number | null; soilTempOverride: number | null; windMph: number | null; cloudCover: number | null }) {
+  const [override, setOverride] = useState<number | null>(null);
+  const groundTemp = override ?? soilTempOverride;
+  const frost = assessFrost({
+    airTempF: airTemp,
+    surfaceTempF: groundTemp,
+    windMph,
+    cloudCover,
+  });
+  const isFrostRisk = frost.delay;
 
   return (
     <div className="bg-card rounded-xl border border-border p-5">
@@ -182,26 +189,26 @@ function FrostDelayCard({ airTemp, soilTempOverride }: { airTemp: number; soilTe
         <div className="text-center p-3 rounded-lg" style={{ background: "var(--muted)" }}>
           <Thermometer size={16} className="mx-auto mb-1 text-muted-foreground" />
           <div className="text-xs text-muted-foreground">Air Temp</div>
-          <div className="text-xl font-bold tabular-nums" style={{ fontFamily: "'DM Mono', monospace" }}>{airTemp}°F</div>
+          <div className="text-xl font-bold tabular-nums" style={{ fontFamily: "'DM Mono', monospace" }}>{airTemp == null ? "—" : `${airTemp}°F`}</div>
           <div className="text-xs text-muted-foreground">Live</div>
         </div>
         <div className="text-center p-3 rounded-lg" style={{ background: "var(--muted)" }}>
           <Thermometer size={16} className="mx-auto mb-1" style={{ color: "#60a5fa" }} />
           <div className="text-xs text-muted-foreground">Ground Temp</div>
-          <div className="text-xl font-bold tabular-nums" style={{ fontFamily: "'DM Mono', monospace", color: "#60a5fa" }}>{groundTemp}°F</div>
-          <div className="text-xs text-muted-foreground">{soilTempOverride !== null ? "Live" : "Adjusted"}</div>
+          <div className="text-xl font-bold tabular-nums" style={{ fontFamily: "'DM Mono', monospace", color: "#60a5fa" }}>{groundTemp == null ? "—" : `${groundTemp}°F`}</div>
+          <div className="text-xs text-muted-foreground">{override != null ? "Override" : soilTempOverride != null ? "Live" : "Not reported"}</div>
         </div>
       </div>
       <div className="mb-3">
-        <label className="text-xs text-muted-foreground">Override ground temp reading:</label>
-        <input type="range" min={28} max={50} value={groundTemp} onChange={e => setGroundTemp(+e.target.value)}
+        <label className="text-xs text-muted-foreground">Optional surface override — move the slider to enter a reading:</label>
+        <input type="range" min={28} max={50} value={groundTemp ?? 32} onChange={e => setOverride(+e.target.value)}
           className="w-full mt-1 accent-primary" />
       </div>
       <div className={`p-3 rounded-lg text-sm font-semibold text-center ${isFrostRisk ? "text-blue-700" : "text-green-700"}`}
         style={{ background: isFrostRisk ? "#60a5fa15" : "#16a34a15" }}>
         {isFrostRisk
-          ? "❄️ Frost delay recommended — hold carts until 9am"
-          : "✓ No frost delay expected — normal play can proceed"}
+          ? frost.reason
+          : "No frost delay from the current air, surface, wind, and cloud readings. Traffic can go out once you confirm the canopy is dry."}
       </div>
     </div>
   );
@@ -393,7 +400,7 @@ export function WeatherPage() {
             {daily.map(({ day, hi, lo, rain, weatherCode }) => (
               <div key={day} className="flex flex-col items-center gap-1.5 p-2 rounded-xl" style={{ background: "var(--muted)" }}>
                 <div className="text-xs font-semibold text-muted-foreground">{day}</div>
-                <WeatherIcon code={weatherCode} size={18} />
+                <WeatherIcon code={weatherCode ?? 0} size={18} />
                 <div className="text-sm font-bold tabular-nums">{hi}°</div>
                 <div className="text-xs text-muted-foreground">{lo}°</div>
                 <div className="text-xs font-medium" style={{ color: rain > 40 ? "#2980b9" : "var(--muted-foreground)" }}>{rain}%</div>
@@ -406,7 +413,7 @@ export function WeatherPage() {
       {/* Lightning + Frost + Rain */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <LightningTracker lat={courseLocation?.lat} lon={courseLocation?.lon} />
-        <FrostDelayCard airTemp={current.temp} soilTempOverride={current.soilTemp} />
+        <FrostDelayCard airTemp={current.temp} soilTempOverride={current.soilTemp} windMph={current.windSpeed} cloudCover={current.cloudCover} />
         <RainDelayCard rainChance={todayRain} />
       </div>
     </div>

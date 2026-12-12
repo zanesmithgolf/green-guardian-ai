@@ -7,6 +7,8 @@ import { useApp, GrassConfig, BudgetEntry, CourseSettings } from "../App";
 import { isoDate } from "../utils/dates";
 import { computeEstimatedStimp, computeRecommendations } from "../utils/recommendations";
 import { searchGolfCourses, type CoursePick } from "../lib/golf-courses";
+import { GrassTypeCombobox } from "../components/GrassTypeCombobox";
+import { turfLabel } from "../lib/turfgrass";
 
 function LocationPanel() {
   const { courseLocation, setCourseLocation } = useApp();
@@ -113,14 +115,6 @@ function LocationPanel() {
 }
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
 
-const GRASS_TYPES = [
-  "Pencross Bent Grass", "Penncross Bent Grass", "A-1 Bent Grass", "007 Bent Grass",
-  "Tifway 419 Bermuda", "TifEagle Bermuda", "Celebration Bermuda", "Latitude 36 Bermuda",
-  "Zoysia — Zenith", "Zoysia — Zeon", "Empire Zoysia",
-  "Kentucky Bluegrass", "Perennial Ryegrass", "Tall Fescue — Rebel IV", "Fine Fescue",
-  "Paspalum SeaDwarf", "Overseeded Rye",
-];
-
 const BUDGET_CATEGORIES = ["Chemicals", "Fertilizer", "Equipment", "Seed & Sod", "Irrigation", "Labor", "Sand & Topdressing", "Fuel", "Repairs", "Other"];
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -133,7 +127,7 @@ function GrassConfigPanel() {
   const { grassConfig, setGrassConfig } = useApp();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
-  const [newConfig, setNewConfig] = useState<GrassConfig>({ area: "", grassType: GRASS_TYPES[0], notes: "" });
+  const [newConfig, setNewConfig] = useState<GrassConfig>({ area: "", grassType: "creeping-bentgrass", notes: "" });
   const [editVal, setEditVal] = useState<GrassConfig | null>(null);
 
   const startEdit = (cfg: GrassConfig) => { setEditingId(cfg.area); setEditVal({ ...cfg }); };
@@ -147,7 +141,7 @@ function GrassConfigPanel() {
   const addConfig = () => {
     if (!newConfig.area.trim()) return;
     setGrassConfig(prev => [...prev, newConfig]);
-    setNewConfig({ area: "", grassType: GRASS_TYPES[0], notes: "" });
+    setNewConfig({ area: "", grassType: "creeping-bentgrass", notes: "" });
     setShowAdd(false);
   };
 
@@ -177,10 +171,11 @@ function GrassConfigPanel() {
             {editingId === cfg.area && editVal ? (
               <div className="space-y-2">
                 <div className="font-semibold text-sm">{cfg.area}</div>
-                <select value={editVal.grassType} onChange={e => setEditVal(v => v ? { ...v, grassType: e.target.value } : v)}
-                  className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none">
-                  {GRASS_TYPES.map(g => <option key={g} value={g}>{g}</option>)}
-                </select>
+                <GrassTypeCombobox
+                  ariaLabel={`Grass type for ${cfg.area}`}
+                  value={editVal.grassType}
+                  onChange={grassType => setEditVal(v => v ? { ...v, grassType } : v)}
+                />
                 <input value={editVal.notes} onChange={e => setEditVal(v => v ? { ...v, notes: e.target.value } : v)}
                   placeholder="Notes (optional)"
                   className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none" />
@@ -195,7 +190,7 @@ function GrassConfigPanel() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-semibold text-sm">{cfg.area}</span>
-                    <span className="text-xs px-2 py-0.5 rounded-full border border-border">{cfg.grassType}</span>
+                    <span className="text-xs px-2 py-0.5 rounded-full border border-border">{turfLabel(cfg.grassType)}</span>
                   </div>
                   {cfg.notes && <p className="text-xs text-muted-foreground mt-0.5">{cfg.notes}</p>}
                 </div>
@@ -219,10 +214,11 @@ function GrassConfigPanel() {
           <input value={newConfig.area} onChange={e => setNewConfig(c => ({ ...c, area: e.target.value }))}
             placeholder="Area name (e.g. Tees — Back 9)"
             className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none" />
-          <select value={newConfig.grassType} onChange={e => setNewConfig(c => ({ ...c, grassType: e.target.value }))}
-            className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none">
-            {GRASS_TYPES.map(g => <option key={g} value={g}>{g}</option>)}
-          </select>
+          <GrassTypeCombobox
+            ariaLabel="Grass type for the new area"
+            value={newConfig.grassType}
+            onChange={grassType => setNewConfig(c => ({ ...c, grassType }))}
+          />
           <input value={newConfig.notes} onChange={e => setNewConfig(c => ({ ...c, notes: e.target.value }))}
             placeholder="Notes (optional)"
             className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none" />
@@ -404,12 +400,15 @@ const CATEGORY_ICON: Record<string, string> = {
 };
 
 function LiveDecisionImpactPanel() {
-  const { grassConfig, weather, courseSettings, tasks, events, weeklyRounds, navigateTo, smartNotes, moistureLogs, greenSpeedLogs } = useApp();
+  const { grassConfig, weather, courseSettings, tasks, events, weeklyRounds, navigateTo, smartNotes, moistureLogs, greenSpeedLogs, staff, annualBudget, budgetEntries } = useApp();
   const [open, setOpen] = useState(true);
 
   const recs = React.useMemo(
-    () => computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, { smartNotes, moistureLogs, greenSpeedLogs }),
-    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs]
+    () => computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, {
+      smartNotes, moistureLogs, greenSpeedLogs, staffCount: staff.length, annualBudget,
+      budgetSpent: budgetEntries.reduce((sum, entry) => sum + entry.amount, 0),
+    }),
+    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff.length, annualBudget, budgetEntries]
   );
 
   const urgent      = recs.filter(r => r.urgency === "urgent");

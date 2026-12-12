@@ -1,5 +1,6 @@
 import React, { useState, useEffect, createContext, useContext } from "react";
 import { loadUserData, saveUserData, seedHalIfNeeded, StoredAccount, CourseLocation, DEFAULT_LOCATION, UNSET_LOCATION } from "./lib/storage";
+import { migrateGrassConfig } from "./lib/turfgrass";
 import { useWeather, WeatherDataWithRefresh } from "./hooks/useWeather";
 import {
   LayoutDashboard, CalendarDays, CloudSun, Sparkles, FlaskConical,
@@ -260,12 +261,12 @@ const INITIAL_BUDGET_ENTRIES: BudgetEntry[] = withDemoDates([
 ]);
 
 const INITIAL_GRASS_CONFIG: GrassConfig[] = [
-  { area: "Greens", grassType: "Pencross Bent Grass", notes: "Stimpmeter target: 10–11" },
-  { area: "Tees", grassType: "Tifway 419 Bermuda", notes: "Overseeded with Perennial Rye in fall" },
-  { area: "Fairways (1–9)", grassType: "Tifway 419 Bermuda", notes: "Standard bermuda program" },
-  { area: "Fairways (10–18)", grassType: "Zoysia — Zenith", notes: "Slower recovery — apply less N" },
-  { area: "Rough", grassType: "Tall Fescue — Rebel IV", notes: "3.5\" cut height" },
-  { area: "Surrounds", grassType: "Pencross Bent Grass", notes: "Match greens program" },
+  { area: "Greens", grassType: "creeping-bent-penncross", notes: "Stimpmeter target: 10–11" },
+  { area: "Tees", grassType: "bermuda-tifway-419", notes: "Overseeded with Perennial Rye in fall" },
+  { area: "Fairways (1–9)", grassType: "bermuda-tifway-419", notes: "Standard bermuda program" },
+  { area: "Fairways (10–18)", grassType: "zoysia-zenith", notes: "Slower recovery — apply less N" },
+  { area: "Rough", grassType: "tall-fescue-rebel-iv", notes: "3.5\" cut height" },
+  { area: "Surrounds", grassType: "creeping-bent-penncross", notes: "Match greens program" },
 ];
 
 const INITIAL_SMART_NOTES: SmartNote[] = withDemoDates([
@@ -317,10 +318,10 @@ const EMPTY_PRESCRIPTIONS: Prescription[] = [];
 const EMPTY_BUDGET_ENTRIES: BudgetEntry[] = [];
 const EMPTY_STAFF: StaffMember[] = [];
 const EMPTY_GRASS_CONFIG: GrassConfig[] = [
-  { area: "Greens", grassType: "Pencross Bent Grass", notes: "" },
-  { area: "Fairways", grassType: "Tifway 419 Bermuda", notes: "" },
-  { area: "Rough", grassType: "Tall Fescue — Rebel IV", notes: "" },
-  { area: "Tees", grassType: "Tifway 419 Bermuda", notes: "" },
+  { area: "Greens", grassType: "creeping-bent-penncross", notes: "" },
+  { area: "Fairways", grassType: "bermuda-tifway-419", notes: "" },
+  { area: "Rough", grassType: "tall-fescue-rebel-iv", notes: "" },
+  { area: "Tees", grassType: "bermuda-tifway-419", notes: "" },
 ];
 
 const DEFAULT_CS: CourseSettings = {
@@ -447,7 +448,7 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
   const [prescriptions, setPrescriptions]       = useState<Prescription[]>(() => loadUserData(u, "prescriptions", isHal ? INITIAL_PRESCRIPTIONS : EMPTY_PRESCRIPTIONS));
   const [chemicalApplications, setChemicalApplications] = useState<ChemicalApplication[]>(() => loadUserData(u, "chemicalApplications", []));
   const [budgetEntries, setBudgetEntries]       = useState<BudgetEntry[]>(() => loadUserData(u, "budgetEntries", isHal ? INITIAL_BUDGET_ENTRIES : EMPTY_BUDGET_ENTRIES));
-  const [grassConfig, setGrassConfig]           = useState<GrassConfig[]>(() => loadUserData(u, "grassConfig", isHal ? INITIAL_GRASS_CONFIG : EMPTY_GRASS_CONFIG));
+  const [grassConfig, setGrassConfig]           = useState<GrassConfig[]>(() => migrateGrassConfig(loadUserData(u, "grassConfig", isHal ? INITIAL_GRASS_CONFIG : EMPTY_GRASS_CONFIG)));
   const [annualBudget, setAnnualBudget]         = useState<number>(() => loadUserData(u, "annualBudget", isHal ? 180000 : 0));
   const [courseSettings, setCourseSettings]     = useState<CourseSettings>(() => loadUserData(u, "courseSettings", DEFAULT_CS));
   const [events, setEvents]                     = useState<CourseEvent[]>(() => loadUserData(u, "events", []));

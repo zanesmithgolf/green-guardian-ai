@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { useApp, SmartNote, Task } from "../App";
 import { computeRecommendations, computeEstimatedStimp } from "../utils/recommendations";
+import { turfLabel, turfProfile } from "../lib/turfgrass";
 import { findRelatedNotes } from "../utils/smartNotes";
 import { toast } from "sonner";
 import { Button } from "../components/ui/button";
@@ -48,11 +49,14 @@ function WeatherIcon({ code, size = 20 }: { code: number; size?: number }) {
 const TodayRecommendedActions = () => {
   const {
     tasks, setTasks, grassConfig, weather, courseSettings, events, weeklyRounds,
-    smartNotes, setSmartNotes, staff, moistureLogs, greenSpeedLogs,
+    smartNotes, setSmartNotes, staff, moistureLogs, greenSpeedLogs, annualBudget, budgetEntries,
   } = useApp();
   const recommendations = useMemo(
-    () => computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, { smartNotes, moistureLogs, greenSpeedLogs }),
-    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs],
+    () => computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, {
+      smartNotes, moistureLogs, greenSpeedLogs, staffCount: staff.length, annualBudget,
+      budgetSpent: budgetEntries.reduce((sum, entry) => sum + entry.amount, 0),
+    }),
+    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff.length, annualBudget, budgetEntries],
   );
   const actions = recommendations
     .filter(rec => rec.urgency !== "upcoming")
@@ -135,7 +139,7 @@ const TodayRecommendedActions = () => {
             <span className="rounded-full bg-muted px-2 py-1 text-[10px] text-muted-foreground">
               Moisture: {latestMoisture ? `${latestMoisture.value}% · ${latestMoisture.area}` : "no reading"}
             </span>
-            <span className="rounded-full bg-muted px-2 py-1 text-[10px] text-muted-foreground">{greensGrass}</span>
+            <span className="rounded-full bg-muted px-2 py-1 text-[10px] text-muted-foreground">{turfLabel(greensGrass)}</span>
             <span className="rounded-full bg-muted px-2 py-1 text-[10px] text-muted-foreground">
               {smartNotes.filter(note => note.influencesRecs).length} learning notes
             </span>
@@ -308,10 +312,13 @@ const QuickLogs = () => {
 // ── Smart Plan CTA ────────────────────────────────────────────────────────────
 
 const SmartPlanCTA = () => {
-  const { navigateTo, weather, grassConfig, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs } = useApp();
+  const { navigateTo, weather, grassConfig, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff, annualBudget, budgetEntries } = useApp();
   const recs = useMemo(() =>
-    computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, { smartNotes, moistureLogs, greenSpeedLogs }),
-    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs]
+    computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, {
+      smartNotes, moistureLogs, greenSpeedLogs, staffCount: staff.length, annualBudget,
+      budgetSpent: budgetEntries.reduce((sum, entry) => sum + entry.amount, 0),
+    }),
+    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff.length, annualBudget, budgetEntries]
   );
   const urgent = recs.filter(r => r.urgency === "urgent").length;
   const recommended = recs.filter(r => r.urgency === "recommended").length;
@@ -443,7 +450,7 @@ const ForecastStrip = () => {
         {daily.map(({ day, hi, lo, rain, weatherCode }) => (
           <div key={day} className="flex-1 flex flex-col items-center gap-0.5 py-2 rounded-lg" style={{ background: "var(--muted)" }}>
             <div className="text-[10px] font-medium text-muted-foreground">{day.slice(0, 3)}</div>
-            <WeatherIcon code={weatherCode} size={14} />
+            <WeatherIcon code={weatherCode ?? 0} size={14} />
             <div className="text-xs font-bold tabular-nums">{hi}°</div>
             <div className="text-[10px] text-muted-foreground">{lo}°</div>
             <div className="text-[10px]" style={{ color: rain > 40 ? "#2980b9" : "var(--muted-foreground)" }}>{rain}%</div>
@@ -550,10 +557,13 @@ const TasksCard = () => {
 // ── Aerify & Verticut Advisor ─────────────────────────────────────────────────
 
 const AerifyAdvisor = () => {
-  const { tasks, setTasks, grassConfig, navigateTo, courseSettings, weather, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs } = useApp();
+  const { tasks, setTasks, grassConfig, navigateTo, courseSettings, weather, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff, annualBudget, budgetEntries } = useApp();
   const recs = useMemo(() =>
-    computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, { smartNotes, moistureLogs, greenSpeedLogs }),
-    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs]
+    computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, {
+      smartNotes, moistureLogs, greenSpeedLogs, staffCount: staff.length, annualBudget,
+      budgetSpent: budgetEntries.reduce((sum, entry) => sum + entry.amount, 0),
+    }),
+    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff.length, annualBudget, budgetEntries]
   );
   const aerifyRec = recs.find(r => r.id === "aerify-greens");
   const verticutRec = recs.find(r => r.id === "verticut-greens");
@@ -561,12 +571,15 @@ const AerifyAdvisor = () => {
 
   const items = [aerifyRec, verticutRec, verticutFwRec].filter(Boolean);
   if (!items.length) {
-    const greensGrass = grassConfig.find(config => config.area.toLowerCase() === "greens")?.grassType ?? "your greens";
+    const greensGrass = grassConfig.find(config => config.area.toLowerCase() === "greens")?.grassType ?? "";
+    const greensTurf = turfProfile(greensGrass);
     const soilTemp = weather.current?.soilTemp;
     const month = new Date().getMonth();
-    const timing = month >= 5 && month <= 7 && greensGrass.toLowerCase().includes("bent")
-      ? `Plan core aerification for early fall when soil temperatures fall below 75°F. Use solid-tine venting only during summer heat.`
-      : `Reassess aerification in 2–3 weeks and verticut when grain or lateral growth returns. Current soil temperature: ${soilTemp != null ? `${soilTemp}°F` : "unavailable"}.`;
+    const timing = !greensTurf.resolved
+      ? `Choose a greens grass in Settings so aerification follows that species. Soil temperature: ${soilTemp != null ? `${soilTemp}°F` : "unavailable"}.`
+      : !greensTurf.summerCore && month >= 5 && month <= 7
+      ? `${greensTurf.label} is not core-aerified in summer. Plan hollow tines for early fall, and use solid tines only if the soil is hot.`
+      : `No aerification or verticut is due for ${greensTurf.label} in the current growth window. Soil temperature: ${soilTemp != null ? `${soilTemp}°F` : "unavailable"}.`;
     return (
     <div className="bg-card rounded-xl border border-border p-5">
       <div className="flex items-center justify-between gap-2 mb-3">
@@ -581,7 +594,7 @@ const AerifyAdvisor = () => {
         <div>
           <p className="text-sm font-medium">No disruptive practice recommended today</p>
           <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{timing}</p>
-          <p className="text-[10px] text-muted-foreground mt-2">{greensGrass} · {courseSettings.soilType?.replace("-", " ") ?? "soil not set"} · live forecast</p>
+          <p className="text-[10px] text-muted-foreground mt-2">{turfLabel(greensGrass)} · {courseSettings.soilType?.replace("-", " ") ?? "soil not set"} · live forecast</p>
         </div>
       </div>
     </div>

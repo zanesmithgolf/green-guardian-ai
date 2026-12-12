@@ -40,7 +40,7 @@ const defaultForm: TaskFormData = {
 };
 
 export function CalendarPage() {
-  const { tasks, setTasks, notices, setNotices, staff, events, setEvents, grassConfig, courseSettings, weather, weeklyRounds, smartNotes, setSmartNotes, moistureLogs, greenSpeedLogs } = useApp();
+  const { tasks, setTasks, notices, setNotices, staff, events, setEvents, grassConfig, courseSettings, weather, weeklyRounds, smartNotes, setSmartNotes, moistureLogs, greenSpeedLogs, annualBudget, budgetEntries } = useApp();
   const today = new Date();
   const todayStr = today.toISOString().slice(0, 10);
 
@@ -140,8 +140,11 @@ export function CalendarPage() {
 
   // Smart suggestions from recommendations engine
   const allRecs = useMemo(() =>
-    computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, { smartNotes, moistureLogs, greenSpeedLogs }),
-    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs]
+    computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, {
+      smartNotes, moistureLogs, greenSpeedLogs, staffCount: staff.length, annualBudget,
+      budgetSpent: budgetEntries.reduce((sum, entry) => sum + entry.amount, 0),
+    }),
+    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff.length, annualBudget, budgetEntries]
   );
   const suggestions = allRecs.filter(r => r.urgency !== "upcoming").slice(0, 4);
 

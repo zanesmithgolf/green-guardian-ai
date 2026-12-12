@@ -10,6 +10,9 @@ import { useApp, type Task } from "../App";
 import { toast } from "sonner";
 import { computeRecommendations, type ComputedRecommendation } from "../utils/recommendations";
 import { daysUntil, isoDate } from "../utils/dates";
+import { GrassTypeCombobox } from "../components/GrassTypeCombobox";
+import { activeStand, standGrowthPotential, turfLabel, turfProfile, turfSusceptible } from "../lib/turfgrass";
+import { assessFrost, fiveDayMean, forecastFromWeather, smithKernsProbability, DOLLAR_SPOT_ACTION } from "../lib/agronomy";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -99,7 +102,7 @@ function scheduleLabel(iso: string): string {
 
 function toCard(rec: ComputedRecommendation, status: RecStatus = "pending"): Recommendation {
   const category = cardCategory(rec);
-  const priority: Priority = rec.urgency === "urgent" ? "urgent" : rec.urgency === "recommended" ? "high" : "recommended";
+  const priority: Priority = rec.urgency === "urgent" ? "urgent" : rec.urgency === "recommended" ? "recommended" : "optional";
   const chemical = rec.category === "chemical";
   return {
     id: rec.id,
@@ -135,7 +138,7 @@ function isoInRange(iso: string, start: Date, end: Date): boolean {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-function ClimateBar({ eventName, eventDays }: { eventName: string; eventDays: number }) {
+function ClimateBar({ eventName, eventDays, greensGrass }: { eventName: string; eventDays: number; greensGrass: string }) {
   const { weather } = useApp();
   const current = weather.current;
   const temp = current?.temp ?? null;
@@ -144,17 +147,33 @@ function ClimateBar({ eventName, eventDays }: { eventName: string; eventDays: nu
   const dewPoint = current?.dewPoint ?? null;
   const soilTemp = current?.soilTemp ?? null;
   const todayRain = weather.daily[0]?.rain ?? null;
-
-  const dollarSpot = temp != null && humidity != null && dewPoint != null && humidity > 70 && dewPoint > 52 && temp > 60 && temp < 92;
-  const brownPatch = temp != null && humidity != null && humidity > 80 && temp > 75;
-  const heatStress = soilTemp != null && soilTemp > 78;
-  const frost = temp != null && temp <= 40;
+  const forecast = forecastFromWeather(weather);
+  const model = fiveDayMean(forecast.history);
+  const month = new Date().getMonth();
+  const turf = turfProfile(greensGrass);
+  const mean = model?.tempF ?? temp;
+  const stand = activeStand(turf, mean, month);
+  const gp = standGrowthPotential(turf, mean, month);
+  const dollarProbability = model && turfSusceptible(turf, "dollar-spot", stand) && model.tempF >= 55 && model.tempF <= 86
+    ? smithKernsProbability(model.tempF, model.relativeHumidity)
+    : null;
+  const nightLow = [weather.daily[0]?.lo, weather.daily[1]?.lo].filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  const low = nightLow.length ? Math.min(...nightLow) : null;
+  const dollarSpot = dollarProbability != null && dollarProbability >= DOLLAR_SPOT_ACTION && (gp ?? 0) >= 0.3;
+  const brownPatch = stand === "cool" && turfSusceptible(turf, "brown-patch", stand) && low != null && humidity != null && low >= 68 && humidity >= 90;
+  const heatStress = stand === "cool" && turf.heatStressSoilF != null && soilTemp != null && soilTemp > turf.heatStressSoilF;
+  const frost = assessFrost({
+    airTempF: temp,
+    surfaceTempF: soilTemp,
+    windMph: current?.windSpeed ?? null,
+    cloudCover: current?.cloudCover ?? null,
+  }).delay;
 
   const risks = [
-    { label: "Dollar Spot", active: dollarSpot, color: "#c0392b" },
-    { label: "Brown Patch", active: brownPatch, color: "#d97706" },
-    { label: "Heat Stress", active: heatStress, color: "#e67e22" },
-    { label: "Frost", active: frost, color: "#2563eb" },
+    { label: dollarProbability == null ? "Dollar Spot n/a" : `Dollar Spot ${Math.round(dollarProbability * 100)}%`, active: dollarSpot, color: "#c0392b" },
+    { label: low == null || humidity == null ? "Brown Patch n/a" : "Brown Patch", active: brownPatch, color: "#d97706" },
+    { label: gp == null ? "Growth n/a" : `Growth ${Math.round(gp * 100)}%`, active: heatStress, color: "#e67e22" },
+    { label: temp == null && soilTemp == null ? "Frost n/a" : "Frost", active: frost, color: "#2563eb" },
   ];
 
   const readings = [
@@ -214,7 +233,7 @@ function ClimateBar({ eventName, eventDays }: { eventName: string; eventDays: nu
               ? { background: r.color + "15", borderColor: r.color + "40", color: r.color }
               : { background: "#f0fdf4", borderColor: "#228B2230", color: "#228B22" }}>
             {r.active ? <AlertTriangle size={10} /> : <Check size={10} />}
-            {r.label}: {r.active ? "RISK" : "Clear"}
+            {r.label}{r.label.includes("%") || r.label.endsWith("n/a") ? "" : r.active ? ": RISK" : ": Low"}
           </div>
         ))}
         {eventName && (
@@ -235,14 +254,14 @@ function FacilityPanel({ profile, setProfile }: {
   const [open, setOpen] = useState(false);
   const set = (k: keyof FacilityProfile, v: FacilityProfile[keyof FacilityProfile]) => setProfile({ ...profile, [k]: v });
   const summary = [
-    profile.greensGrass,
+    turfLabel(profile.greensGrass),
     `Target Stimp ${profile.stimpNormal}`,
     `${profile.staffSize} staff`,
     profile.eventName ? `${profile.eventName} in ${profile.eventDays}d` : null,
   ].filter(Boolean).join(" · ");
 
   return (
-    <div className="bg-card rounded-2xl border border-border overflow-hidden mb-4">
+    <div className="bg-card rounded-2xl border border-border mb-4">
       <button onClick={() => setOpen(o => !o)}
         className="w-full flex items-center gap-3 px-5 py-4 text-left hover:bg-muted/50 transition-colors">
         <Sliders size={16} style={{ color: "#228B22" }} />
@@ -258,12 +277,7 @@ function FacilityPanel({ profile, setProfile }: {
         <div className="border-t border-border p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Greens Grass Type</label>
-            <select value={profile.greensGrass} onChange={e => set("greensGrass", e.target.value)}
-              className="w-full mt-1 px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none">
-              {["Pencross Bent Grass", "A-1 Bent Grass", "007 Bent Grass", "TifEagle Bermuda", "Zoysia — Zenith"].map(g => (
-                <option key={g} value={g}>{g}</option>
-              ))}
-            </select>
+            <GrassTypeCombobox ariaLabel="Greens grass type" value={profile.greensGrass} onChange={grass => set("greensGrass", grass)} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -557,7 +571,7 @@ function WeeklyPlanModal({ recs, profile, notesUsed, onClose }: {
           <div>
             <div className="text-xs font-bold uppercase tracking-widest mb-1" style={{ color: "rgba(255,255,255,0.6)" }}>Generated Weekly Plan</div>
             <h2 className="text-xl font-bold text-white" style={{ fontFamily: "'Libre Baskerville', serif" }}>
-              {profile.greensGrass} · {new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" })}
+              {turfLabel(profile.greensGrass)} · {new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" })}
             </h2>
             <p className="text-sm mt-0.5" style={{ color: "rgba(255,255,255,0.7)" }}>
               {accepted.length} accepted recommendation{accepted.length === 1 ? "" : "s"}
@@ -645,10 +659,10 @@ function WeeklyPlanModal({ recs, profile, notesUsed, onClose }: {
 export function WeeklyPlanPage() {
   const {
     grassConfig, courseSettings, weather, smartNotes, staff, events,
-    tasks, weeklyRounds, moistureLogs, greenSpeedLogs,
+    tasks, weeklyRounds, moistureLogs, greenSpeedLogs, annualBudget, budgetEntries,
   } = useApp();
 
-  const greensGrass = grassConfig?.find(g => g.area === "Greens")?.grassType ?? "Pencross Bent Grass";
+  const greensGrass = grassConfig?.find(g => g.area === "Greens")?.grassType ?? "creeping-bent-penncross";
   const targetStimp = courseSettings?.targetStimp ?? 10.5;
   const todayIso = isoDate();
   const upcoming = useMemo(() => {
@@ -695,9 +709,12 @@ export function WeeklyPlanPage() {
       tasks,
       events,
       weeklyRounds,
-      { smartNotes, moistureLogs, greenSpeedLogs },
+      {
+        smartNotes, moistureLogs, greenSpeedLogs, staffCount: staff.length, annualBudget,
+        budgetSpent: budgetEntries.reduce((sum, entry) => sum + entry.amount, 0),
+      },
     );
-  }, [effectiveGrass, weather, courseSettings, profile.stimpNormal, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs]);
+  }, [effectiveGrass, weather, courseSettings, profile.stimpNormal, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff.length, annualBudget, budgetEntries]);
 
   const [statusById, setStatusById] = useState<Record<string, RecStatus>>({});
   const [filterCat, setFilterCat] = useState<string>("all");
@@ -705,7 +722,13 @@ export function WeeklyPlanPage() {
   const [generating, setGenerating] = useState(false);
 
   const recs = useMemo(() => {
-    const cards = engineRecs.map(rec => toCard(rec, statusById[rec.id] ?? "pending"));
+    const cards = engineRecs.map(rec => {
+      const card = toCard(rec, statusById[rec.id] ?? "pending");
+      if (profile.budgetLevel === "lean" && card.category === "chemical" && rec.urgency !== "urgent") {
+        card.why = [...card.why, "Budget level is lean. Confirm this preventive spray is worth the spend before ordering."];
+      }
+      return card;
+    });
     if (profile.eventName && profile.eventDays >= 0 && profile.eventDays <= 45 && upcoming) {
       const when = scheduleLabel(upcoming.date);
       cards.unshift({
@@ -726,7 +749,7 @@ export function WeeklyPlanPage() {
       });
     }
     return cards;
-  }, [engineRecs, statusById, profile.eventName, profile.eventDays, profile.staffSize, profile.stimpEvent, upcoming]);
+  }, [engineRecs, statusById, profile.eventName, profile.eventDays, profile.staffSize, profile.stimpEvent, profile.budgetLevel, upcoming]);
 
   const update = (id: string, status: RecStatus) =>
     setStatusById(prev => ({ ...prev, [id]: status }));
@@ -755,8 +778,8 @@ export function WeeklyPlanPage() {
 
   const visible = recs.filter(r => filterCat === "all" || r.category === filterCat);
   const subtitle = profile.eventName
-    ? `Climate-driven recommendations for ${profile.greensGrass} · ${profile.eventName} in ${profile.eventDays} days`
-    : `Climate-driven recommendations for ${profile.greensGrass}`;
+    ? `Climate-driven recommendations for ${turfLabel(profile.greensGrass)} · ${profile.eventName} in ${profile.eventDays} days`
+    : `Climate-driven recommendations for ${turfLabel(profile.greensGrass)}`;
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-6 pb-28 lg:pb-8">
@@ -773,7 +796,7 @@ export function WeeklyPlanPage() {
         </button>
       </div>
 
-      <ClimateBar eventName={profile.eventName} eventDays={profile.eventDays} />
+      <ClimateBar eventName={profile.eventName} eventDays={profile.eventDays} greensGrass={profile.greensGrass} />
       <FacilityPanel profile={profile} setProfile={setProfile} />
 
       <div className="flex gap-1 flex-wrap mb-4">

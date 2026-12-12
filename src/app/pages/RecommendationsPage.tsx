@@ -8,6 +8,7 @@ import {
 import { useApp, Task } from "../App";
 import { computeRecommendations, computeEstimatedStimp, ComputedRecommendation } from "../utils/recommendations";
 import { findRelatedNotes } from "../utils/smartNotes";
+import { turfLabel } from "../lib/turfgrass";
 import { toast } from "sonner";
 
 // ── Defaults ──────────────────────────────────────────────────────────────────
@@ -34,7 +35,7 @@ function ClimateContext() {
   const { weather, grassConfig, courseSettings, accountCourse } = useApp();
   const c = weather.current;
   const rain = weather.daily[0]?.rain ?? 0;
-  const greens = grassConfig?.find(g => g.area === "Greens")?.grassType ?? "Bentgrass";
+  const greens = turfLabel(grassConfig?.find(g => g.area === "Greens")?.grassType);
   const stimp = courseSettings?.targetStimp ?? 10.5;
 
   const pills = [
@@ -411,12 +412,15 @@ function AcceptedBanner({ count, onGenerate }: { count: number; onGenerate: () =
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export function RecommendationsPage() {
-  const { tasks, setTasks, grassConfig, weather, courseSettings: rawCS, events, weeklyRounds, navigateTo, smartNotes, setSmartNotes, moistureLogs, greenSpeedLogs } = useApp();
+  const { tasks, setTasks, grassConfig, weather, courseSettings: rawCS, events, weeklyRounds, navigateTo, smartNotes, setSmartNotes, moistureLogs, greenSpeedLogs, staff, annualBudget, budgetEntries } = useApp();
   const cs = rawCS ?? DEFAULT_CS;
 
   const computedRecs = useMemo(
-    () => computeRecommendations(grassConfig, weather, cs, tasks, events, weeklyRounds, { smartNotes, moistureLogs, greenSpeedLogs }),
-    [grassConfig, weather, cs, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs]
+    () => computeRecommendations(grassConfig, weather, cs, tasks, events, weeklyRounds, {
+      smartNotes, moistureLogs, greenSpeedLogs, staffCount: staff.length, annualBudget,
+      budgetSpent: budgetEntries.reduce((sum, entry) => sum + entry.amount, 0),
+    }),
+    [grassConfig, weather, cs, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff.length, annualBudget, budgetEntries]
   );
 
   const [overrides, setOverrides] = useState<Record<string, "accepted" | "deferred" | "dismissed">>({});
