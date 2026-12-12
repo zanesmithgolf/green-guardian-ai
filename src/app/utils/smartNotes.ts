@@ -1,11 +1,17 @@
-import { SmartNote } from "../App";
+import type { SmartNote } from "../App";
+
+const STOPWORDS = new Set([
+  "about", "after", "again", "also", "area", "been", "before", "days", "from", "have",
+  "high", "last", "more", "morning", "need", "next", "only", "that", "this", "today",
+  "week", "weekend", "will", "with", "your",
+]);
 
 function words(value: string): string[] {
   return value
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, " ")
     .split(/\s+/)
-    .filter(word => word.length > 3);
+    .filter(word => word.length > 3 && !STOPWORDS.has(word));
 }
 
 export function findRelatedNotes(
@@ -33,13 +39,13 @@ export function findRelatedNotes(
         noteDate.getFullYear() < today.getFullYear() &&
         Math.abs(noteDate.getMonth() - today.getMonth()) <= 1;
 
-      const relatedByContent = keywordMatches > 0 || Boolean(areaMatch);
+      const relatedByContent = keywordMatches > 0;
 
       return {
         note,
         score:
           keywordMatches * 3 +
-          (areaMatch ? 2 : 0) +
+          (areaMatch && relatedByContent ? 2 : 0) +
           (sameSeasonLastYear && relatedByContent ? 4 : 0),
       };
     })

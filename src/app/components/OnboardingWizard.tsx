@@ -6,6 +6,8 @@ import {
 import { StoredAccount, CourseLocation } from "../lib/storage";
 import { GrassConfig, CourseSettings, StaffMember } from "../App";
 import { searchGolfCourses } from "../lib/golf-courses";
+import { GrassTypeCombobox } from "./GrassTypeCombobox";
+import { turfLabel } from "../lib/turfgrass";
 
 interface GeoResult {
   id: string;
@@ -30,14 +32,6 @@ async function findCourses(query: string): Promise<{ results: GeoResult[]; messa
     })),
   };
 }
-
-const GRASS_TYPES = [
-  "Pencross Bent Grass", "A-1 Bent Grass", "007 Bent Grass", "Penn A-4 Bent Grass",
-  "Tifway 419 Bermuda", "TifEagle Bermuda", "Celebration Bermuda", "Latitude 36 Bermuda",
-  "Zoysia — Zenith", "Zoysia — Zeon", "Empire Zoysia",
-  "Kentucky Bluegrass", "Perennial Ryegrass", "Tall Fescue — Rebel IV", "Fine Fescue",
-  "Paspalum SeaDwarf", "Overseeded Rye", "Bermuda / Overseeded Rye",
-];
 
 const AREAS = ["Greens", "Fairways", "Rough", "Tees", "Surrounds"] as const;
 
@@ -130,11 +124,11 @@ export function OnboardingWizard({ account, onComplete }: Props) {
 
   // Step 1: Grass types
   const [grassMap, setGrassMap] = useState<Record<string, string>>({
-    Greens: "Pencross Bent Grass",
-    Fairways: "Tifway 419 Bermuda",
-    Rough: "Tall Fescue — Rebel IV",
-    Tees: "Tifway 419 Bermuda",
-    Surrounds: "Pencross Bent Grass",
+    Greens: "creeping-bent-penncross",
+    Fairways: "bermuda-tifway-419",
+    Rough: "tall-fescue-rebel-iv",
+    Tees: "bermuda-tifway-419",
+    Surrounds: "creeping-bent-penncross",
   });
 
   // Step 2: Maintenance standards
@@ -161,7 +155,7 @@ export function OnboardingWizard({ account, onComplete }: Props) {
 
   const finish = () => {
     const grassConfig: GrassConfig[] = AREAS.map(area => ({
-      area, grassType: grassMap[area] ?? "Pencross Bent Grass", notes: "",
+      area, grassType: grassMap[area] ?? "creeping-bent-penncross", notes: "",
     }));
 
     const colors = ["#2980b9", "#8e44ad", "#b5870c", "#c0392b", "#16a34a", "#555"];
@@ -370,10 +364,11 @@ export function OnboardingWizard({ account, onComplete }: Props) {
               {AREAS.map(area => (
                 <div key={area}>
                   <label className="text-xs font-semibold text-slate-500 uppercase tracking-wide">{area}</label>
-                  <select value={grassMap[area]} onChange={e => setGrassMap(m => ({ ...m, [area]: e.target.value }))}
-                    className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-green-200">
-                    {GRASS_TYPES.map(g => <option key={g} value={g}>{g}</option>)}
-                  </select>
+                  <GrassTypeCombobox
+                    ariaLabel={`${area} grass type`}
+                    value={grassMap[area]}
+                    onChange={grassType => setGrassMap(m => ({ ...m, [area]: grassType }))}
+                  />
                 </div>
               ))}
             </div>
@@ -539,8 +534,8 @@ export function OnboardingWizard({ account, onComplete }: Props) {
                 {[
                   `${facility.holes}-hole ${facility.courseType} course`,
                   selectedLocation ? `Weather location: ${selectedLocation.label}` : "Weather location: not set — using default",
-                  `Greens: ${grassMap.Greens}`,
-                  `Fairways: ${grassMap.Fairways}`,
+                  `Greens: ${turfLabel(grassMap.Greens)}`,
+                  `Fairways: ${turfLabel(grassMap.Fairways)}`,
                   `Target Stimp: ${targetStimp}`,
                   `Climate / soil: ${climateZone?.replace("-", " ")} · ${soilType?.replace("-", " ")}`,
                   `Budget: ${budget ? `$${parseFloat(budget.replace(/,/g,"")).toLocaleString()}` : "Not set — add in Settings"}`,

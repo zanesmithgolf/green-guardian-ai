@@ -8,6 +8,7 @@ import {
 import { useApp, Task } from "../App";
 import { computeRecommendations, computeEstimatedStimp, ComputedRecommendation } from "../utils/recommendations";
 import { findRelatedNotes } from "../utils/smartNotes";
+import { turfLabel } from "../lib/turfgrass";
 import { toast } from "sonner";
 
 // ── Defaults ──────────────────────────────────────────────────────────────────
@@ -34,7 +35,7 @@ function ClimateContext() {
   const { weather, grassConfig, courseSettings, accountCourse } = useApp();
   const c = weather.current;
   const rain = weather.daily[0]?.rain ?? 0;
-  const greens = grassConfig?.find(g => g.area === "Greens")?.grassType ?? "Bentgrass";
+  const greens = turfLabel(grassConfig?.find(g => g.area === "Greens")?.grassType);
   const stimp = courseSettings?.targetStimp ?? 10.5;
 
   const pills = [

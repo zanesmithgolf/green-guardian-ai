@@ -7,9 +7,12 @@ import {
 import { useApp, Prescription, Task, GrassConfig } from "../App";
 import { toast } from "sonner";
 import { findRelatedNotes } from "../utils/smartNotes";
+import { turfLabel, turfProfile, turfSusceptible, activeStand, type DiseaseKey } from "../lib/turfgrass";
+import { forecastFromWeather, fiveDayMean, smithKernsProbability, sprayBlockers, DOLLAR_SPOT_ACTION, SPRAY_WIND_LIMIT_MPH } from "../lib/agronomy";
 
 interface Disease {
   id: string; name: string; type: "fungus" | "disease" | "pest" | "weed";
+  diseaseKey?: DiseaseKey;
   affectedGrass: string[]; symptoms: string; conditions: string;
   treatment: string; product: string; rate: string; timing: string;
   intervalDays: number; color: string;
@@ -18,19 +21,19 @@ interface Disease {
 
 const DISEASES: Disease[] = [
   {
-    id: "d1", name: "Dollar Spot", type: "fungus", color: "#b5870c",
-    affectedGrass: ["Bentgrass", "Bermuda", "Zoysia"],
+    id: "d1", name: "Dollar Spot", type: "fungus", color: "#b5870c", diseaseKey: "dollar-spot",
+    affectedGrass: ["Bentgrass", "Poa annua", "Bermuda", "Zoysia", "Ryegrass", "Fescue"],
     symptoms: "Silver dollar-sized tan spots on greens and fairways. White mycelium visible in early morning dew. Bleached, straw-colored lesions crossing leaf blades.",
-    conditions: "Warm days (70–85°F), cool nights (50–70°F), high humidity, low nitrogen, drought stress.",
+    conditions: "Smith-Kerns model at or above 20% from a 5-day mean temperature and humidity, while the stand is growing. Most active roughly 55–86°F.",
     treatment: "Apply systemic fungicide at first sign. Increase nitrogen slightly. Improve air circulation. Avoid drought stress.",
     product: "Heritage TL", rate: "0.6 fl oz / 1,000 sqft", timing: "Every 14–21 days preventively", intervalDays: 14,
     whyThisProduct: "Heritage TL (Azoxystrobin + Tebuconazole) provides both contact and systemic activity, giving 14–21 days protection. Best-in-class for Dollar Spot on bentgrass and bermuda. Dual mode of action reduces resistance buildup.",
   },
   {
-    id: "d2", name: "Brown Patch", type: "fungus", color: "#8e44ad",
-    affectedGrass: ["Ryegrass", "Tall Fescue", "Bentgrass"],
+    id: "d2", name: "Brown Patch", type: "fungus", color: "#8e44ad", diseaseKey: "brown-patch",
+    affectedGrass: ["Ryegrass", "Tall fescue", "Bentgrass", "Poa annua", "Kentucky bluegrass"],
     symptoms: "Large circular patches 1–3 feet diameter with brown outer ring. Center may recover giving a 'frog eye' appearance.",
-    conditions: "High humidity, night temps above 70°F, excessive nitrogen, poor drainage.",
+    conditions: "Cool-season turf when night lows stay at or above about 68°F and relative humidity is near 90% or higher. Not the large patch disease of bermudagrass or zoysiagrass.",
     treatment: "Reduce nitrogen. Improve drainage and circulation. Apply fungicide preventively when conditions align.",
     product: "Headway G", rate: "3.0 lb / 1,000 sqft", timing: "Every 14–28 days; preventive best", intervalDays: 21,
     whyThisProduct: "Headway G (Azoxystrobin + Propiconazole) is granular for easy application and provides systemic Brown Patch control on ryegrass and fescue. Lower resistance risk vs. older DMI-only fungicides.",
@@ -45,10 +48,10 @@ const DISEASES: Disease[] = [
     whyThisProduct: "Acelepryn (Chlorantraniliprole) is the gold standard for ABW — no bee toxicity, long residual, and effective against both adults and larvae in a single application.",
   },
   {
-    id: "d4", name: "Pythium Blight", type: "fungus", color: "#c0392b",
-    affectedGrass: ["Bentgrass", "Ryegrass"],
+    id: "d4", name: "Pythium Blight", type: "fungus", color: "#c0392b", diseaseKey: "pythium-blight",
+    affectedGrass: ["Bentgrass", "Poa annua", "Ryegrass"],
     symptoms: "Greasy, water-soaked spots. Cottony white mycelium visible in morning. Rapid spread along drainage patterns. Entire stand can collapse in 24h.",
-    conditions: "Night temps above 68°F, humidity >90%, wet soils. EMERGENCY when it appears.",
+    conditions: "Daytime air at or above about 86°F, nights staying at or above about 68°F, and humidity at or above 90%.",
     treatment: "URGENT: Apply contact fungicide immediately. Stop irrigating. Improve drainage. Do not mow until dry.",
     product: "Subdue MAXX", rate: "1.0 fl oz / 1,000 sqft", timing: "Immediately — repeat in 7 days", intervalDays: 7,
     whyThisProduct: "Subdue MAXX (Mefenoxam) is a dedicated Oomycete fungicide — the only reliable option for Pythium. Works within hours. No alternatives provide the same speed of knockdown.",
@@ -81,13 +84,31 @@ const DISEASES: Disease[] = [
     whyThisProduct: "Acelepryn at higher rate controls a broad spectrum of white grub species. Low mammalian toxicity, safe around course users. Apply before eggs hatch for best preventive results.",
   },
   {
-    id: "d8", name: "Anthracnose", type: "fungus", color: "#2980b9",
-    affectedGrass: ["Bentgrass", "Poa Annua"],
+    id: "d8", name: "Anthracnose", type: "fungus", color: "#2980b9", diseaseKey: "anthracnose",
+    affectedGrass: ["Bentgrass", "Poa annua"],
     symptoms: "Yellow to orange leaf lesions. Black acervuli on crown and stems. Turf thins in stressed areas.",
     conditions: "Heat stress, low mowing height, compaction, drought, low nitrogen. Common on Poa annua in summer.",
     treatment: "Reduce stress factors — raise cut height, avoid drought, improve drainage. Fungicide provides partial control.",
     product: "Daconil Ultrex", rate: "4.6 oz / 1,000 sqft", timing: "Every 7–14 days during peak risk", intervalDays: 10,
     whyThisProduct: "Daconil (Chlorothalonil) is a broad-spectrum contact fungicide with excellent Anthracnose activity. Rotate with systemic fungicides to reduce resistance pressure.",
+  },
+  {
+    id: "d9", name: "Large Patch", type: "fungus", color: "#8e44ad", diseaseKey: "large-patch",
+    affectedGrass: ["Bermudagrass", "Zoysiagrass", "Centipedegrass", "St. Augustinegrass"],
+    symptoms: "Large circular patches in warm-season turf in spring and fall, often with an orange or smoke-ring margin.",
+    conditions: "Soil about 50–70°F in spring and fall. This is not brown patch of ryegrass or tall fescue.",
+    treatment: "Time a preventive fungicide to the soil-temperature window and avoid heavy nitrogen while patches are active.",
+    product: "Headway G", rate: "2–4 lb / 1,000 sqft", timing: "Spring and fall while soil is 50–70°F", intervalDays: 28,
+    whyThisProduct: "A QoI plus DMI premix is a common preventive for large patch. Confirm the patch is large patch before treating warm-season turf as if it were brown patch.",
+  },
+  {
+    id: "d10", name: "Spring Dead Spot", type: "fungus", color: "#c0392b", diseaseKey: "spring-dead-spot",
+    affectedGrass: ["Bermudagrass"],
+    symptoms: "Circular dead patches that appear as bermudagrass breaks dormancy. Roots are black and rotted.",
+    conditions: "Infection occurs in fall while soil a few inches deep is about 55–75°F. Symptoms show the following spring.",
+    treatment: "Preventive fungicide in the fall window. A spring spray does not replace the missed fall applications.",
+    product: "Torque", rate: "Labeled rate", timing: "Fall, two applications about 21–28 days apart", intervalDays: 28,
+    whyThisProduct: "DMI fungicides are the standard fall preventive for spring dead spot on bermudagrass. Zoysiagrass is not the primary host.",
   },
 ];
 
@@ -103,17 +124,16 @@ function AppWindow({ weather }: { weather: ReturnType<typeof useApp>["weather"] 
   const rainTomorrow = daily[1]?.rain ?? 0;
   const temp = current.temp;
 
-  const issues = [];
-  if (wind > 15) issues.push({ label: `Wind ${wind} mph (>15 limit)`, bad: true });
-  if (rainToday >= 50) issues.push({ label: `Rain ${rainToday}% today`, bad: true });
+  const blockers = sprayBlockers(wind, Math.max(rainToday, rainTomorrow));
+  const issues = blockers.map(label => ({ label, bad: true }));
   const goodWindow = issues.length === 0 && temp > 45 && temp < 90;
 
   return (
     <div className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium border ${goodWindow ? "border-green-200 bg-green-50 text-green-700" : "border-amber-200 bg-amber-50 text-amber-700"}`}>
       {goodWindow ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}
       {goodWindow
-        ? `Good spray window — Wind ${wind} mph, Rain ${rainToday}%, Temp ${temp}°F`
-        : `⚠ Delay: ${issues.map(i => i.label).join(" · ")}${rainTomorrow < 30 ? " — Tomorrow looks better" : ""}`}
+        ? `Good spray window — wind ${wind} mph (limit ${SPRAY_WIND_LIMIT_MPH}), rain today ${rainToday}%, ${temp}°F`
+        : `Delay spray: ${issues.map(i => i.label).join(" · ")}`}
     </div>
   );
 }
@@ -133,27 +153,36 @@ function nextApplicationDate(createdAt: string, intervalDays: number): string {
 
 // ── Course-context reasoning ──────────────────────────────────────────────────
 
-function turfMatches(grassType: string, affected: string): boolean {
-  const type = grassType.toLowerCase();
-  const token = affected.toLowerCase().split(" ")[0];
-  if (type.includes(token)) return true;
-  const stem = token.replace(/grass$/, "");
-  return stem.length >= 3 && type.includes(stem);
+function turfMatches(grassType: string, disease: Disease): boolean {
+  if (disease.affectedGrass.includes("All grass types")) return true;
+  const turf = turfProfile(grassType);
+  if (disease.affectedGrass.some(name => name.toLowerCase().includes("cool-season"))) {
+    return turf.physiology === "cool" || turf.physiology === "bent-poa" || turf.physiology === "overseed-bermuda";
+  }
+  if (!disease.diseaseKey) {
+    const type = `${grassType} ${turf.label} ${turf.scientificName}`.toLowerCase();
+    return disease.affectedGrass.some(name => {
+      const stem = name.toLowerCase().split(" ")[0].replace(/grass$/, "");
+      return stem.length >= 3 && type.includes(stem);
+    });
+  }
+  if (!turf.resolved) return false;
+  const stand = activeStand(turf, null, new Date().getMonth());
+  if (disease.diseaseKey === "spring-dead-spot") return turf.sdsHost;
+  const cool = turfSusceptible(turf, disease.diseaseKey, "cool");
+  const warm = turfSusceptible(turf, disease.diseaseKey, "warm");
+  if (stand === "unknown") return cool || warm;
+  return turfSusceptible(turf, disease.diseaseKey, stand);
 }
 
 function getCourseReasoning(disease: Disease, grassConfig: GrassConfig[], weather: ReturnType<typeof useApp>["weather"]): string {
   const current = weather.current;
-  const matched = grassConfig.filter(g => disease.affectedGrass.some(ag => turfMatches(g.grassType, ag)));
+  const matched = grassConfig.filter(g => turfMatches(g.grassType, disease));
   const affectedAreas = [...new Set(matched.map(g => g.area))];
-  const grassNames = [...new Set(matched.map(g => g.grassType))];
+  const grassNames = [...new Set(matched.map(g => turfLabel(g.grassType)))];
 
   const weatherNote = current
-    ? (() => {
-      if (disease.id === "d1" && current.humidity > 70) return ` Current humidity ${current.humidity}% with dew point ${current.dewPoint}°F — active risk conditions for your course.`;
-      if (disease.id === "d2" && current.temp > 75) return ` Night temps > 70°F with ${current.humidity}% humidity — Brown Patch pressure elevated.`;
-      if (disease.id === "d4" && current.humidity > 85) return ` ALERT: Humidity ${current.humidity}% is in Pythium danger zone.`;
-      return "";
-    })()
+    ? ` Live air ${current.temp}°F, humidity ${current.humidity}%.`
     : "";
 
   if (affectedAreas.length > 0) {
@@ -502,20 +531,21 @@ export function ChemicalsPage() {
 
   const courseSuggestions = useMemo(() => {
     return DISEASES.map(disease => {
-      const matchingAreas = grassConfig.filter(config =>
-        disease.affectedGrass.includes("All grass types") ||
-        disease.affectedGrass.some(grass => turfMatches(config.grassType, grass)),
-      );
+      const matchingAreas = grassConfig.filter(config => turfMatches(config.grassType, disease));
       const matchingNotes = smartNotes.filter(note => {
         const content = `${note.content} ${note.tags.join(" ")}`.toLowerCase();
         return note.category === "disease" &&
           disease.name.toLowerCase().split(" ").some(word => word.length > 4 && content.includes(word));
       });
       const current = weather.current;
+      const forecast = forecastFromWeather(weather);
+      const model = fiveDayMean(forecast.history);
+      const nightLow = [weather.daily[0]?.lo, weather.daily[1]?.lo].filter((value): value is number => Number.isFinite(value));
+      const low = nightLow.length ? Math.min(...nightLow) : null;
       const weatherRisk =
-        disease.id === "d1" ? Boolean(current && current.humidity > 70 && current.dewPoint > 52) :
-        disease.id === "d2" ? Boolean(current && current.humidity > 80 && current.temp > 75) :
-        disease.id === "d4" ? Boolean(current && current.humidity > 88 && current.temp > 78) :
+        disease.id === "d1" ? Boolean(model && smithKernsProbability(model.tempF, model.relativeHumidity) >= DOLLAR_SPOT_ACTION && model.tempF >= 55 && model.tempF <= 86) :
+        disease.id === "d2" ? Boolean(current && low != null && low >= 68 && current.humidity >= 90) :
+        disease.id === "d4" ? Boolean(current && low != null && current.temp >= 86 && low >= 68 && current.humidity >= 90) :
         false;
       const score = matchingNotes.length * 4 + (weatherRisk ? 3 : 0) + (matchingAreas.length ? 1 : 0);
       const sprayDay = weather.daily.findIndex(day => day.rain < 30 && day.hi < 88);
@@ -544,9 +574,7 @@ export function ChemicalsPage() {
   const submitPrescription = () => {
     if (!selectedDisease) return;
     const today = new Date().toISOString().slice(0, 10);
-    const grasses = grassConfig.filter(g =>
-      selectedDisease.affectedGrass.some(ag => turfMatches(g.grassType, ag))
-    );
+    const grasses = grassConfig.filter(g => turfMatches(g.grassType, selectedDisease));
     const areaGrass = grassConfig.find(config => config.area.toLowerCase().includes(logArea.replace(/s$/, "")))?.grassType;
     const relatedNote = findRelatedNotes(smartNotes, `${selectedDisease.name} ${selectedDisease.product}`, logArea, 1)[0];
     const latestMoisture = moistureLogs.find(log => log.area.toLowerCase().includes(logArea.replace(/s$/, "")));
@@ -555,7 +583,7 @@ export function ChemicalsPage() {
       : "Live weather is unavailable; verify conditions before application.";
     const reasoning = [
       selectedDisease.whyThisProduct,
-      `Location: ${logArea}; turf: ${areaGrass ?? (grasses.length > 0 ? [...new Set(grasses.map(g => g.grassType))].join(", ") : "not configured")}.`,
+      `Location: ${logArea}; turf: ${areaGrass ? turfLabel(areaGrass) : (grasses.length > 0 ? [...new Set(grasses.map(g => turfLabel(g.grassType)))].join(", ") : "not configured")}.`,
       `Climate zone: ${courseSettings.climateZone ?? "not set"}; soil: ${courseSettings.soilType ?? "not set"}.`,
       climateContext,
       latestMoisture ? `Recent ${latestMoisture.area} moisture: ${latestMoisture.value}%.` : "",
@@ -633,7 +661,7 @@ export function ChemicalsPage() {
                   <div>
                     <div className="text-sm font-semibold">{disease.name}</div>
                     <div className="text-xs text-muted-foreground mt-0.5">
-                      {matchingAreas.map(area => `${area.area}: ${area.grassType}`).join(" · ")}
+                      {matchingAreas.map(area => `${area.area}: ${turfLabel(area.grassType)}`).join(" · ")}
                     </div>
                   </div>
                   <span className="text-[10px] rounded-full bg-muted px-2 py-1">
@@ -822,7 +850,7 @@ export function ChemicalsPage() {
                   <p className="text-xs leading-relaxed" style={{ color: "var(--accent-foreground)" }}>{selectedDisease.whyThisProduct}</p>
                 </div>
                 <div className="mt-3 rounded-lg bg-background/70 p-2 text-xs" style={{ color: "var(--accent-foreground)" }}>
-                  <strong>Course fit:</strong> {grassConfig.find(config => config.area.toLowerCase().includes(logArea.replace(/s$/, "")))?.grassType ?? "Grass type not configured"} · {courseSettings.climateZone?.replace("-", " ") ?? "Climate not set"} · Current humidity {weather.current?.humidity ?? "—"}%
+                  <strong>Course fit:</strong> {turfLabel(grassConfig.find(config => config.area.toLowerCase().includes(logArea.replace(/s$/, "")))?.grassType) } · {courseSettings.climateZone?.replace("-", " ") ?? "Climate not set"} · Current humidity {weather.current?.humidity ?? "—"}%
                 </div>
                 <div className="mt-2 text-xs text-amber-800">
                   <strong>Safety:</strong> Follow the label, wear required PPE, verify calibration, and do not apply in rain or winds above 10 mph.

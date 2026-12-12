@@ -33,14 +33,14 @@ function deriveInsights(notes: SmartNote[], speedLogs: GreenSpeedLog[], moisture
       insights.push({
         id: "ds-insight", icon: "🦠", color: "#b5870c",
         title: "Dollar Spot noted — fungicide recommended",
-        detail: `Your note from ${latest.date.slice(5)} mentions dollar spot activity. Heritage TL has been added to your prescription recommendations. Monitor humidity levels — above 70% significantly increases spread.`,
+        detail: `Your note from ${latest.date.slice(5)} mentions dollar spot. The recommendations page uses that note plus the Smith-Kerns model (5-day mean temperature and humidity, action level 20%). A humidity reading by itself is not the model.`,
       });
     }
     if (tags.includes("brown patch")) {
       insights.push({
         id: "bp-insight", icon: "🦠", color: "#8e44ad",
         title: "Brown Patch risk flagged in your notes",
-        detail: `Noted on ${latest.date.slice(5)}. Headway G at 3.0 lb/1000 sqft recommended when night temps stay above 70°F. Reduce nitrogen applications until pressure subsides.`,
+        detail: `Noted on ${latest.date.slice(5)}. Brown patch pressure on cool-season turf is judged from night lows at or above about 68°F with humidity near 90%, not from the afternoon temperature. Ease off nitrogen until the night-temperature window closes.`,
       });
     }
     if (diseaseNotes.length > 0 && !insights.find(i => i.id.includes("insight"))) {
@@ -58,7 +58,7 @@ function deriveInsights(notes: SmartNote[], speedLogs: GreenSpeedLog[], moisture
     insights.push({
       id: "vc-insight", icon: "✂️", color: "#228B22",
       title: "Verticut overdue — flagged from your notes",
-      detail: `Your note from ${verticutNotes[0].date.slice(5)}: grain buildup observed. This has elevated the verticut recommendation urgency on your Recommendations page.`,
+      detail: `Your note from ${verticutNotes[0].date.slice(5)} mentions grain or verticutting. The recommendations page raises verticutting only when that grass is growing hard enough to recover. Heat stress and dormancy still block the pass.`,
     });
   }
 

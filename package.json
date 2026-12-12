@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "vite build --config vite.figma.config.ts",
+    "test": "node --experimental-strip-types --test src/app/lib/*.test.ts src/app/utils/*.test.ts && node --experimental-strip-types lib/course-search.test.ts",
     "dev": "vite --host 0.0.0.0 --config vite.figma.config.ts",
     "preview": "vite preview --config vite.figma.config.ts",
     "format": "oxfmt"
