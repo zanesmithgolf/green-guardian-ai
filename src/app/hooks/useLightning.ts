@@ -57,10 +57,9 @@ export function useLightning(lat = DEFAULT_LAT, lon = DEFAULT_LON): LightningSta
   const fetchAlerts = () => {
     setState(s => ({ ...s, loading: true, error: null }));
 
-    fetch(`https://api.weather.gov/alerts/active?point=${lat},${lon}`, {
-      headers: { "User-Agent": "GreenGuardianAI/1.0 (hal@chateauelan.com)" },
-      cache: "no-store",
-    })
+    const params = new URLSearchParams({ lat: String(lat), lon: String(lon) });
+    // Same-origin proxy: api.weather.gov does not allow browser CORS, and it requires a User-Agent.
+    fetch(`/api/nws-alerts?${params}`, { cache: "no-store" })
       .then(r => {
         if (!r.ok) throw new Error(`NWS API error: ${r.status}`);
         return r.json();

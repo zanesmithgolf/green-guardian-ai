@@ -92,10 +92,7 @@ export function OnboardingWizard({ account, onComplete }: Props) {
       const found = await findCourses(account.course);
       if (cancelled) return;
       setGeoLoading(false);
-      if (found.results.length > 0) {
-        setGeoResults(found.results);
-        setSelectedLocation(found.results[0]);
-      }
+      if (found.results.length > 0) setGeoResults(found.results);
     };
     autoGeocode();
     return () => { cancelled = true; };
@@ -113,7 +110,7 @@ export function OnboardingWizard({ account, onComplete }: Props) {
       setGeoLoading(false);
       setGeoResults(found.results);
       setGeoError(found.results.length === 0 ? found.message : "");
-      if (found.results[0]) setSelectedLocation(found.results[0]);
+      setSelectedLocation(prev => (prev && found.results.some(result => result.lat === prev.lat && result.lon === prev.lon && result.label === prev.label) ? prev : null));
     }, 250);
     return () => {
       cancelled = true;
@@ -128,7 +125,7 @@ export function OnboardingWizard({ account, onComplete }: Props) {
     setGeoLoading(false);
     setGeoResults(found.results);
     if (found.results.length === 0) setGeoError(found.message);
-    else setSelectedLocation(found.results[0]);
+    setSelectedLocation(prev => (prev && found.results.some(result => result.lat === prev.lat && result.lon === prev.lon && result.label === prev.label) ? prev : null));
   };
 
   // Step 1: Grass types
@@ -287,6 +284,10 @@ export function OnboardingWizard({ account, onComplete }: Props) {
                       </button>
                     ))}
                   </div>
+                )}
+
+                {geoResults.length > 0 && !selectedLocation && (
+                  <p className="text-xs text-slate-500 mt-2">Click a course to select it. A search does not pick one automatically.</p>
                 )}
 
                 {selectedLocation && (

@@ -61,6 +61,14 @@ assert.equal(index.search('zzzznotaplace').results.length, 0);
 assert.equal(index.search('99999').kind, 'none');
 assert.equal(index.search('99999').results.length, 0);
 
+const brickyard = index.search('Ditches Waters Brickyard').results.find((course) =>
+  course.name.startsWith('Ditches Waters'),
+);
+assert.ok(brickyard, 'expected Ditches Waters at Brickyard Plantation');
+assert.equal(brickyard.city, 'Leslie');
+assert.equal(brickyard.state, 'GA');
+assert.equal(/^\d{5}$/.test(brickyard.city), false);
+
 const alpharetta = index.search('30004');
 assert.equal(alpharetta.kind, 'zip');
 assert.ok(alpharetta.results.some((course) => course.city === 'Alpharetta'));

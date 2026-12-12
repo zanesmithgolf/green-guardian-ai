@@ -483,7 +483,7 @@ const AlertStrip = () => {
 const TasksCard = () => {
   const { tasks, setTasks } = useApp();
   const today = new Date().toISOString().slice(0, 10);
-  const todayTasks = tasks.filter(t => t.date === today || t.date === "2026-06-23");
+  const todayTasks = tasks.filter(t => t.date === today);
   const upcomingTasks = tasks
     .filter(task => task.status !== "completed" && task.date > today)
     .sort((a, b) => a.date.localeCompare(b.date))

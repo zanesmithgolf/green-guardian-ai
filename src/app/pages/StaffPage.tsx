@@ -1,9 +1,9 @@
-import React, { useState } from "react";
-import { Users, Plus, X, Mail, Phone, Bell, Check, ChevronDown, Shield, User } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { Users, Plus, X, Mail, Phone, Bell, Check, ChevronDown, ChevronLeft, ChevronRight, Shield, User } from "lucide-react";
 import { useApp, StaffMember, Task } from "../App";
+import { addDays, formatWeekRange, isoDate, startOfWeek } from "../utils/dates";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const WEEK_DATES = ["Jun 23", "Jun 24", "Jun 25", "Jun 26", "Jun 27", "Jun 28", "Jun 29"];
 
 interface ScheduleEntry {
   staffId: string;
@@ -47,6 +47,11 @@ function StaffBadge({ member }: { member: StaffMember }) {
 
 export function StaffPage() {
   const { staff, setStaff, tasks } = useApp();
+  const [weekOffset, setWeekOffset] = useState(0);
+  const weekStart = useMemo(() => startOfWeek(weekOffset), [weekOffset]);
+  const weekDays = DAYS.map((_, index) => addDays(weekStart, index));
+  const weekDates = weekDays.map(date => date.toLocaleDateString("en-US", { month: "short", day: "numeric" }));
+  const todayIso = isoDate();
   const [schedule] = useState<ScheduleEntry[]>(INITIAL_SCHEDULE);
   const [showAddModal, setShowAddModal] = useState(false);
   const [selectedMember, setSelectedMember] = useState<StaffMember | null>(null);
@@ -188,20 +193,38 @@ export function StaffPage() {
 
       {/* Weekly schedule grid */}
       <div className="bg-card rounded-xl border border-border overflow-hidden">
-        <div className="p-4 border-b border-border">
-          <h2 className="font-bold text-sm" style={{ fontFamily: "'Libre Baskerville', serif" }}>Week of June 23–29, 2026</h2>
+        <div className="p-4 border-b border-border flex items-center justify-between gap-3">
+          <h2 className="font-bold text-sm" style={{ fontFamily: "'Libre Baskerville', serif" }}>Week of {formatWeekRange(weekStart)}</h2>
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={() => setWeekOffset(offset => offset - 1)}
+              className="p-1.5 rounded-lg border border-border hover:bg-muted" aria-label="Previous week">
+              <ChevronLeft size={14} />
+            </button>
+            <button type="button" onClick={() => setWeekOffset(0)}
+              className="px-2 py-1 rounded-lg text-xs font-medium border border-border hover:bg-muted">
+              This week
+            </button>
+            <button type="button" onClick={() => setWeekOffset(offset => offset + 1)}
+              className="p-1.5 rounded-lg border border-border hover:bg-muted" aria-label="Next week">
+              <ChevronRight size={14} />
+            </button>
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr style={{ background: "var(--muted)" }}>
                 <th className="text-left px-3 py-2 font-semibold text-muted-foreground w-32">Staff</th>
-                {DAYS.map((d, i) => (
-                  <th key={d} className="text-center px-2 py-2 font-semibold text-muted-foreground min-w-[80px]">
+                {DAYS.map((d, i) => {
+                  const isToday = isoDate(weekDays[i]) === todayIso;
+                  return (
+                  <th key={d} className="text-center px-2 py-2 font-semibold min-w-[80px]"
+                    style={{ color: isToday ? "var(--primary)" : "var(--muted-foreground)" }}>
                     <div>{d}</div>
-                    <div className="font-normal opacity-60">{WEEK_DATES[i]}</div>
+                    <div className="font-normal opacity-60">{weekDates[i]}</div>
                   </th>
-                ))}
+                  );
+                })}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">

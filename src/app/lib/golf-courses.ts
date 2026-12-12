@@ -26,6 +26,15 @@ export type CourseSearch = {
   results: CoursePick[];
 };
 
+function formatPlace(course: { city: string; state: string; zip: string }): string {
+  const cityLooksLikeZip = /^\d{5}(?:-\d{4})?$/.test(course.city.trim());
+  const city = cityLooksLikeZip ? "" : course.city.trim();
+  const zip = course.zip?.trim() ?? "";
+  const locality = [city, course.state].filter(Boolean).join(", ");
+  if (!zip || locality.endsWith(zip)) return locality;
+  return `${locality} ${zip}`.trim();
+}
+
 let indexPromise: Promise<ReturnType<typeof createCourseIndex>> | null = null;
 
 function loadIndex() {
@@ -58,8 +67,8 @@ export async function searchGolfCourses(query: string): Promise<CourseSearch> {
       zip: course.zip,
       lat: course.lat,
       lon: course.lon,
-      place: `${course.city}, ${course.state}${course.zip ? ` ${course.zip}` : ""}`,
-      label: `${course.name} · ${course.city}, ${course.state}${course.zip ? ` ${course.zip}` : ""}`,
+      place: formatPlace(course),
+      label: `${course.name} · ${formatPlace(course)}`,
     })),
   };
 }

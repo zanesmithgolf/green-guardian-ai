@@ -185,13 +185,19 @@ function usableCourses(courses: Course[], zips: Record<string, ZipPlace>): Cours
   const seen = new Set<string>();
   for (const course of courses) {
     let city = course.city.trim();
-    let zip = course.zip;
+    let zip = (course.zip ?? "").trim();
     const embedded = city.match(/^[A-Za-z]{2}\s+(\d{5})$/);
     if (embedded) {
       const place = zips[embedded[1]];
       if (!place) continue;
       city = place.city;
       zip = embedded[1];
+    } else if (/^\d{5}$/.test(city)) {
+      // Some records store the ZIP in the city field ("31764, GA 31764").
+      const place = (zip && zips[zip]) || zips[city];
+      if (!place) continue;
+      if (!zip || !zips[zip]) zip = zips[city] ? city : zip;
+      city = place.city;
     }
     if (zip && !zips[zip]) zip = '';
     const record = { ...course, city, zip };

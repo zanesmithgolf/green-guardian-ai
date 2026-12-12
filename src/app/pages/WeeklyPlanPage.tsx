@@ -1,36 +1,39 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
-  Thermometer, Droplets, Wind, CloudRain, AlertTriangle, Check, X,
+  Thermometer, Droplets, CloudRain, AlertTriangle, Check, X,
   ChevronDown, ChevronUp, Sliders, Calendar, Zap, Leaf,
   Clock, DollarSign, TrendingUp, BarChart2, Wand2, Info,
   Scissors, Sprout, Waves, ShieldCheck, ArrowRight, Trophy,
   RefreshCw, Users, BookOpen, Sparkles,
 } from "lucide-react";
-import { useApp } from "../App";
+import { useApp, type Task } from "../App";
 import { toast } from "sonner";
+import { computeRecommendations, type ComputedRecommendation } from "../utils/recommendations";
+import { daysUntil, isoDate } from "../utils/dates";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 type RecStatus = "pending" | "accepted" | "adjusted" | "skipped";
 type Priority  = "urgent" | "high" | "recommended" | "optional";
+type RecCategory = "mow" | "groom" | "aerate" | "water" | "chemical" | "topdress" | "prep";
 
 interface Impact {
-  stimp:   string;   // e.g. "+0.3"
-  health:  string;   // e.g. "Reduces heat stress"
-  labor:   string;   // e.g. "2–3 hrs"
-  cost:    string;   // e.g. "$0" | "$120"
+  stimp:   string;
+  health:  string;
+  labor:   string;
+  cost:    string;
 }
 
 interface Recommendation {
   id:       string;
-  category: "mow" | "groom" | "aerate" | "water" | "chemical" | "topdress" | "prep";
+  category: RecCategory;
   priority: Priority;
   title:    string;
   subtitle: string;
-  why:      string[];          // bullet reasons
-  detail:   string;            // full how-to
+  why:      string[];
+  detail:   string;
   impact:   Impact;
-  suggestedDays: string;       // e.g. "Mon–Fri, AM"
+  suggestedDays: string;
   status:   RecStatus;
 }
 
@@ -41,174 +44,8 @@ interface FacilityProfile {
   budgetLevel: "lean" | "moderate" | "full";
   staffSize:   number;
   eventName:   string;
-  eventDays:   number; // days until event
+  eventDays:   number;
 }
-
-// ── Static climate snapshot (July North Georgia) ──────────────────────────────
-
-const CLIMATE = {
-  temp:      91,
-  feelsLike: 99,
-  humidity:  78,
-  dewPoint:  65,
-  rainChance:45,
-  windSpeed: 6,
-  soilTemp:  81,
-  weekForecast: [
-    { day: "Mon", hi: 92, lo: 71, rain: 30 },
-    { day: "Tue", hi: 94, lo: 73, rain: 50 },
-    { day: "Wed", hi: 89, lo: 69, rain: 70 },
-    { day: "Thu", hi: 87, lo: 67, rain: 65 },
-    { day: "Fri", hi: 90, lo: 70, rain: 35 },
-    { day: "Sat", hi: 93, lo: 72, rain: 20 },
-    { day: "Sun", hi: 95, lo: 74, rain: 15 },
-  ],
-  dollarSpotRisk:  "HIGH",
-  brownPatchRisk:  "MODERATE",
-  pythiumRisk:     "LOW",
-  heatStressRisk:  "HIGH",
-};
-
-// ── Initial recommendations (bentgrass, July, Member-Guest 12 days out) ───────
-
-const INITIAL_RECS: Recommendation[] = [
-  {
-    id: "r1",
-    category: "chemical",
-    priority: "urgent",
-    title: "Apply Preventive Fungicide — Dollar Spot",
-    subtitle: "Heritage TL · 0.6 fl oz / 1,000 sqft · Greens + Approaches",
-    why: [
-      `Dew point ${CLIMATE.dewPoint}°F (threshold: 60°F) — fungal infection window is open`,
-      `Night lows 71–74°F all week — ideal Dollar Spot germination range`,
-      `Humidity averaging ${CLIMATE.humidity}% — mycelium visible risk by Wed if untreated`,
-      "Bentgrass under heat stress = lower disease threshold than usual",
-    ],
-    detail: "Apply Heritage TL at 0.6 fl oz/1,000 sqft early AM before dew dries. Add 0.5 oz/1,000 sqft of Civitas for additive resistance management. Do not mow greens for 4h after application. Reapply in 14 days unless conditions clear. Add Union Carbonate if Brown Patch pressure escalates mid-week.",
-    impact: { stimp: "neutral", health: "Prevents 20–40% turf loss risk", labor: "2–3 hrs", cost: "$220–$280" },
-    suggestedDays: "Today or tomorrow AM — do not delay past Wed",
-    status: "pending",
-  },
-  {
-    id: "r2",
-    category: "mow",
-    priority: "high",
-    title: "Reduce Mowing Frequency — 5 Days/Week Maximum",
-    subtitle: "Height: 4/32\" (0.125\") · Morning only · No afternoon cuts",
-    why: [
-      `Soil temp ${CLIMATE.soilTemp}°F — bentgrass in active heat stress zone (threshold 78°F)`,
-      "Each mow removes carbohydrate reserve; weekly plan calls for 10.5 stimp for Member-Guest",
-      "Afternoon mowing in 94°F heat accelerates wilt and crown damage",
-      "Light rolling (Mon / Wed / Fri) replaces one mow each cycle without stress",
-    ],
-    detail: "Mow greens at 0.125\" in early morning only — before 9am when possible. Use a freshly bedknifed triplex; dull blades tear tissue and increase disease entry points in summer. Skip mowing on days with forecast rain > 50% and compensate with an extra roll the following dry morning. Do not double-cut during heat stress weeks.",
-    impact: { stimp: "+0.2 vs fewer rolls", health: "Reduces summer decline risk significantly", labor: "3–4 hrs/day", cost: "$0 (routine)" },
-    suggestedDays: "Mon / Tue / Thu / Fri / Sat AM",
-    status: "pending",
-  },
-  {
-    id: "r3",
-    category: "groom",
-    priority: "high",
-    title: "Daily Light Rolling — Replace One Weekly Mow",
-    subtitle: "2-roller greens roller · All 18 greens · AM only",
-    why: [
-      "Rolling adds 0.5–0.8 stimp without the carbohydrate stress of mowing",
-      "Member-Guest target is 10.5–11.0 — rolling is the safest path to that number in July heat",
-      "Reduces grain without verticutting (verticut is too stressful pre-event)",
-      "Each roll pass firms surface, which also improves ball mark healing",
-    ],
-    detail: "Roll all greens every morning before mowing. Use a two-roller unit at moderate speed — one direction only per day, alternating N-S and E-W each day. Stop rolling if wilting is observed before 11am. Rolling doubles up on days you skip mowing. Adjust speed to 2–3 mph to avoid excessive moisture loss on dry greens.",
-    impact: { stimp: "+0.5–0.8 over the week", health: "Minimal stress — best summer stimp tool", labor: "1.5–2 hrs/day", cost: "$0 (routine)" },
-    suggestedDays: "Every AM, Mon–Sat",
-    status: "pending",
-  },
-  {
-    id: "r4",
-    category: "groom",
-    priority: "recommended",
-    title: "Light Brush Grooming — Every Other Day",
-    subtitle: "Groomer brushes only · No verticut blades this week",
-    why: [
-      "Grain building on bentgrass in July requires management but verticut is too aggressive pre-event",
-      "Brushing lifts grain and cleans up surface without removing carbohydrate-bearing tissue",
-      "Member-Guest is 12 days out — 7–10 day recovery needed for any blade grooming",
-      "Brush grooming adds 0.2–0.3 stimp with zero recovery time",
-    ],
-    detail: "Install grooming brushes on your triplex reels and run every other morning pass. No verticut blades this week or next — resume light verticut (1/16\" depth) after the Member-Guest clears and conditions cool. If grain becomes objectionable, run one ultra-light needle-tine grooming pass mid-week on lowest-traffic greens only.",
-    impact: { stimp: "+0.2–0.3", health: "Positive — no tissue removal", labor: "Included in mow circuit", cost: "$0" },
-    suggestedDays: "Mon / Wed / Fri during mow pass",
-    status: "pending",
-  },
-  {
-    id: "r5",
-    category: "aerate",
-    priority: "recommended",
-    title: "Solid Tine Punch (NOT Core Aeration) — This Week Only",
-    subtitle: "3/8\" solid tines · 2\" spacing · All greens · One pass",
-    why: [
-      "Soil temp 81°F = bentgrass roots at shallowest depth of the year; core aerification now would cause 3–4 week visible damage",
-      "Member-Guest in 12 days rules out any core aeration",
-      "Solid tines relieve compaction and improve gas exchange without surface disruption",
-      "Summer compaction from cart traffic on surrounds is elevated this week",
-    ],
-    detail: "Use solid tines only — 3/8\" diameter, 2\" spacing, 3\" depth. Run one pass on all 18 greens in the early morning on a calm day this week. Syringe immediately after to cool surfaces. No sand topdress needed — this is a venting operation only. Schedule core aerification for September after heat breaks. Note: if forecast shows >70% rain, push punch to next clear window.",
-    impact: { stimp: "−0.2 day-of, +0.1 by day 3", health: "Improves root gas exchange significantly", labor: "4–5 hrs", cost: "$0 (in-house)" },
-    suggestedDays: "Wednesday AM (lowest rain forecast this week)",
-    status: "pending",
-  },
-  {
-    id: "r6",
-    category: "water",
-    priority: "urgent",
-    title: "Precision Irrigation — Nighttime Cycle + AM Syringe",
-    subtitle: "Run full cycle 11pm–5am · Syringe greens 11am–2pm as needed",
-    why: [
-      `Dew point ${CLIMATE.dewPoint}°F at night = disease pressure if surface stays wet past 8am`,
-      "Heat index reaching 99°F by midday — localized dry spot risk by Thursday without syringing",
-      "Watering in the afternoon cooks roots (soil temp + water temp compounding)",
-      "Midnight-finish cycle allows surface to dry before dew deposits — reduces fungal exposure window",
-    ],
-    detail: "Set main irrigation cycle to finish by 5am daily. Watch localized dry spots (especially southwest-facing greens and those near cart paths). Hand-water or syringe spots by 9am. During peak heat (11am–2pm), use hand syringe or heads for 30–60 second cycles to cool canopy — do not wet to runoff, just reduce temperature. Turn off irrigation if next-day rain forecast exceeds 70%.",
-    impact: { stimp: "neutral (firm greens)", health: "Critical — prevents summer patch and heat stress", labor: "1–2 hrs syringe/day", cost: "$0 (routine)" },
-    suggestedDays: "Nightly cycle every night this week",
-    status: "pending",
-  },
-  {
-    id: "r7",
-    category: "topdress",
-    priority: "recommended",
-    title: "Ultra-Light Topdress — 1/32\" USGA Sand",
-    subtitle: "Apply now · 12 days before Member-Guest · Drag & brush in",
-    why: [
-      "12 days provides full smoothness recovery before the event",
-      "Thatch accumulation from June noted — light dilution maintains surface firmness",
-      "Sand helps manage moisture at crown level, reducing Dollar Spot micro-environment",
-      "Rolling after topdress accelerates incorporation — no extra equipment needed",
-    ],
-    detail: "Apply 1/32\" USGA-spec sand (no more — this is a light maintenance application, not a heavy post-aeration dress). Drag in immediately with a mat or brush. Roll the following morning to press sand into canopy. Mow normally after rolling. Do not topdress on the same day as fungicide application. Schedule for the calm morning after fungicide (day 2 or 3 this week).",
-    impact: { stimp: "−0.3 day-of, recovers in 3–5 days", health: "Improves thatch dilution", labor: "3–4 hrs", cost: "$180–$240 (sand)" },
-    suggestedDays: "Thursday AM (day after punch, forecast 65% rain — wait for window)",
-    status: "pending",
-  },
-  {
-    id: "r8",
-    category: "prep",
-    priority: "high",
-    title: "Member-Guest Pre-Event Preparation — Begin Day 7",
-    subtitle: "Final stimp push · Pin placement · Surrounds trim · Bunker edges",
-    why: [
-      "Member-Guest in 12 days — begin setup at T−7 to T−5 for smooth transition",
-      "Rolling every morning days 7–12 will bring stimp to 11.0+ without stress if started now",
-      "Event rounds estimated 120–144 golfers/day — traffic plan needs to be set by day 5",
-      "Hole locations should be planned and approved by day 4 to avoid last-minute stress",
-    ],
-    detail: "Day 7 before event: finalize pin sheet, confirm rental items (ballwashers, tee signs, scoring). Day 5: edge all bunkers, trim cart path edges, raise rough height slightly (reduces visual roughness perception). Day 3: lower mowing to 0.118\" (3/32\") if stimp tracking below 10.5 — only if bentgrass looks healthy. Day 1: final roll AM, set pins, sweep all paths, brief all staff on tournament pace.",
-    impact: { stimp: "Target 10.5–11.0 event day", health: "Normal if program followed", labor: "8–12 hrs (prep week)", cost: "$0–$200 (supplies)" },
-    suggestedDays: "Begin Day 7 (July 9) — see plan below",
-    status: "pending",
-  },
-];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -219,7 +56,7 @@ const PRIORITY_CONFIG: Record<Priority, { label: string; color: string }> = {
   optional:    { label: "Optional",    color: "#64748b" },
 };
 
-const CAT_ICONS: Record<string, React.FC<any>> = {
+const CAT_ICONS: Record<string, React.FC<{ size?: number; style?: React.CSSProperties }>> = {
   mow:      Scissors,
   groom:    Sprout,
   aerate:   Zap,
@@ -239,24 +76,92 @@ const CAT_COLORS: Record<string, string> = {
   prep:     "#d97706",
 };
 
+function cardCategory(rec: ComputedRecommendation): RecCategory {
+  const blob = `${rec.id} ${rec.title}`.toLowerCase();
+  if (blob.includes("cold-season") || blob.includes("frost")) return "water";
+  if (blob.includes("event") || blob.includes("tournament") || blob.includes("prep")) return "prep";
+  if (blob.includes("topdress")) return "topdress";
+  if (blob.includes("aerif") || blob.includes("tine")) return "aerate";
+  if (blob.includes("mow")) return "mow";
+  if (blob.includes("roll") || blob.includes("verticut") || blob.includes("groom") || blob.includes("brush")) return "groom";
+  if (rec.category === "irrigation" || blob.includes("irrig") || blob.includes("syringe") || blob.includes("water")) return "water";
+  if (rec.category === "chemical") return "chemical";
+  return "groom";
+}
+
+function scheduleLabel(iso: string): string {
+  const date = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return iso;
+  const weekday = date.toLocaleDateString("en-US", { weekday: "short" });
+  const pretty = date.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+  return `${pretty} · ${iso} · ${weekday}`;
+}
+
+function toCard(rec: ComputedRecommendation, status: RecStatus = "pending"): Recommendation {
+  const category = cardCategory(rec);
+  const priority: Priority = rec.urgency === "urgent" ? "urgent" : rec.urgency === "recommended" ? "high" : "recommended";
+  const chemical = rec.category === "chemical";
+  return {
+    id: rec.id,
+    category,
+    priority,
+    title: rec.title,
+    subtitle: `${rec.area} · ${rec.category}`,
+    why: [rec.reason, ...rec.basedOn.filter(Boolean)].slice(0, 5),
+    detail: rec.detail,
+    impact: {
+      stimp: /stimp|mow|roll/i.test(rec.title) ? "See instructions" : "neutral",
+      health: rec.urgency === "urgent" ? "Addresses an active risk" : "Matches current conditions",
+      labor: rec.taskType === "daily" ? "Daily crew task" : "One scheduled visit",
+      cost: chemical ? "Product cost" : "$0 (routine)",
+    },
+    suggestedDays: scheduleLabel(rec.suggestedDate),
+    status,
+  };
+}
+
+function mondayOfThisWeek(): Date {
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  const monday = new Date(today);
+  monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+  return monday;
+}
+
+function isoInRange(iso: string, start: Date, end: Date): boolean {
+  const date = new Date(`${iso}T12:00:00`);
+  return date >= start && date <= end;
+}
+
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-function ClimateBar() {
+function ClimateBar({ eventName, eventDays }: { eventName: string; eventDays: number }) {
   const { weather } = useApp();
-  const temp      = weather.current?.temp      ?? CLIMATE.temp;
-  const humidity  = weather.current?.humidity  ?? CLIMATE.humidity;
-  const dewPoint  = weather.current?.dewPoint  ?? CLIMATE.dewPoint;
-  const soilTemp  = weather.current?.soilTemp  ?? CLIMATE.soilTemp;
-  const todayRain = weather.daily[0]?.rain     ?? CLIMATE.rainChance;
+  const current = weather.current;
+  const temp = current?.temp ?? null;
+  const feelsLike = current?.feelsLike ?? null;
+  const humidity = current?.humidity ?? null;
+  const dewPoint = current?.dewPoint ?? null;
+  const soilTemp = current?.soilTemp ?? null;
+  const todayRain = weather.daily[0]?.rain ?? null;
 
-  const dollarSpot  = humidity > 72 && dewPoint > 60;
-  const brownPatch  = humidity > 80 && (weather.current?.temp ?? 90) > 80;
-  const heatStress  = soilTemp > 78;
+  const dollarSpot = temp != null && humidity != null && dewPoint != null && humidity > 70 && dewPoint > 52 && temp > 60 && temp < 92;
+  const brownPatch = temp != null && humidity != null && humidity > 80 && temp > 75;
+  const heatStress = soilTemp != null && soilTemp > 78;
+  const frost = temp != null && temp <= 40;
 
   const risks = [
     { label: "Dollar Spot", active: dollarSpot, color: "#c0392b" },
     { label: "Brown Patch", active: brownPatch, color: "#d97706" },
-    { label: "Heat Stress",  active: heatStress,  color: "#e67e22" },
+    { label: "Heat Stress", active: heatStress, color: "#e67e22" },
+    { label: "Frost", active: frost, color: "#2563eb" },
+  ];
+
+  const readings = [
+    { icon: Thermometer, label: "Air Temp", val: temp == null ? "—" : `${temp}°F`, sub: feelsLike == null ? "Live forecast" : `Feels ${feelsLike}°F`, bad: (temp ?? 0) > 88 || (temp ?? 99) <= 40 },
+    { icon: Droplets, label: "Humidity", val: humidity == null ? "—" : `${humidity}%`, sub: dewPoint == null ? "Dew point" : `Dew pt ${dewPoint}°F`, bad: (humidity ?? 0) > 72 },
+    { icon: Leaf, label: "Soil Temp", val: soilTemp == null ? "—" : `${soilTemp}°F`, sub: "At surface", bad: (soilTemp ?? 0) > 78 },
+    { icon: CloudRain, label: "Rain Today", val: todayRain == null ? "—" : `${todayRain}%`, sub: "Chance", bad: (todayRain ?? 0) > 60 },
   ];
 
   return (
@@ -267,42 +172,41 @@ function ClimateBar() {
         <span className="ml-auto text-xs text-muted-foreground">{new Date().toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}</span>
       </div>
 
-      {/* Key readings */}
+      {weather.loading && !current && (
+        <p className="text-sm text-muted-foreground mb-3">Loading the live forecast…</p>
+      )}
+      {weather.error && <p className="text-sm text-red-600 mb-3">{weather.error}</p>}
+
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-        {[
-          { icon: Thermometer, label: "Air Temp",   val: `${temp}°F`,      sub: `Feels ${CLIMATE.feelsLike}°F`, bad: temp > 88 },
-          { icon: Droplets,    label: "Humidity",   val: `${humidity}%`,   sub: `Dew pt ${dewPoint}°F`, bad: humidity > 72 },
-          { icon: Leaf,        label: "Soil Temp",  val: `${soilTemp}°F`,  sub: "At 2\" depth", bad: soilTemp > 78 },
-          { icon: CloudRain,   label: "Rain Today", val: `${todayRain}%`,  sub: "Chance", bad: todayRain > 60 },
-        ].map(({ icon: Icon, label, val, sub, bad }) => (
+        {readings.map(({ icon: Icon, label, val, sub, bad }) => (
           <div key={label} className="rounded-xl p-3 flex flex-col gap-0.5"
-            style={{ background: bad ? "#fef2f2" : "var(--muted)" }}>
+            style={{ background: bad && current ? "#fef2f2" : "var(--muted)" }}>
             <div className="flex items-center gap-1.5">
-              <Icon size={13} style={{ color: bad ? "#c0392b" : "var(--muted-foreground)" }} />
+              <Icon size={13} style={{ color: bad && current ? "#c0392b" : "var(--muted-foreground)" }} />
               <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">{label}</span>
             </div>
-            <div className="text-xl font-bold tabular-nums" style={{ fontFamily: "'DM Mono', monospace", color: bad ? "#c0392b" : "var(--foreground)" }}>{val}</div>
+            <div className="text-xl font-bold tabular-nums" style={{ fontFamily: "'DM Mono', monospace", color: bad && current ? "#c0392b" : "var(--foreground)" }}>{val}</div>
             <div className="text-[10px] text-muted-foreground">{sub}</div>
           </div>
         ))}
       </div>
 
-      {/* 7-day strip */}
-      <div className="flex gap-1.5 mb-4">
-        {CLIMATE.weekForecast.map(d => (
-          <div key={d.day} className="flex-1 text-center rounded-xl py-2 px-1" style={{ background: "var(--muted)" }}>
-            <div className="text-[9px] font-bold text-muted-foreground">{d.day}</div>
-            <div className="text-xs font-bold mt-0.5">{d.hi}°</div>
-            <div className="text-[9px] text-muted-foreground">{d.lo}°</div>
-            <div className="text-[9px] font-semibold mt-0.5"
-              style={{ color: d.rain > 55 ? "#2980b9" : d.rain > 35 ? "#d97706" : "#228B22" }}>
-              {d.rain}%
+      {weather.daily.length > 0 && (
+        <div className="flex gap-1.5 mb-4">
+          {weather.daily.slice(0, 7).map(d => (
+            <div key={`${d.day}-${d.hi}`} className="flex-1 text-center rounded-xl py-2 px-1" style={{ background: "var(--muted)" }}>
+              <div className="text-[9px] font-bold text-muted-foreground">{d.day}</div>
+              <div className="text-xs font-bold mt-0.5">{d.hi}°</div>
+              <div className="text-[9px] text-muted-foreground">{d.lo}°</div>
+              <div className="text-[9px] font-semibold mt-0.5"
+                style={{ color: d.rain > 55 ? "#2980b9" : d.rain > 35 ? "#d97706" : "#228B22" }}>
+                {d.rain}%
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
 
-      {/* Risk flags */}
       <div className="flex flex-wrap gap-2">
         {risks.map(r => (
           <div key={r.label} className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border"
@@ -313,10 +217,12 @@ function ClimateBar() {
             {r.label}: {r.active ? "RISK" : "Clear"}
           </div>
         ))}
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border"
-          style={{ background: "#d9770615", borderColor: "#d9770640", color: "#d97706" }}>
-          <Trophy size={10} /> Member-Guest in 12 days
-        </div>
+        {eventName && (
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border"
+            style={{ background: "#d9770615", borderColor: "#d9770640", color: "#d97706" }}>
+            <Trophy size={10} /> {eventName} in {eventDays} day{eventDays === 1 ? "" : "s"}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -327,7 +233,13 @@ function FacilityPanel({ profile, setProfile }: {
   setProfile: (p: FacilityProfile) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const set = (k: keyof FacilityProfile, v: any) => setProfile({ ...profile, [k]: v });
+  const set = (k: keyof FacilityProfile, v: FacilityProfile[keyof FacilityProfile]) => setProfile({ ...profile, [k]: v });
+  const summary = [
+    profile.greensGrass,
+    `Target Stimp ${profile.stimpNormal}`,
+    `${profile.staffSize} staff`,
+    profile.eventName ? `${profile.eventName} in ${profile.eventDays}d` : null,
+  ].filter(Boolean).join(" · ");
 
   return (
     <div className="bg-card rounded-2xl border border-border overflow-hidden mb-4">
@@ -336,9 +248,7 @@ function FacilityPanel({ profile, setProfile }: {
         <Sliders size={16} style={{ color: "#228B22" }} />
         <div className="flex-1">
           <div className="text-sm font-bold">Facility Profile</div>
-          <div className="text-xs text-muted-foreground mt-0.5">
-            {profile.greensGrass} · Target Stimp {profile.stimpNormal} (event: {profile.stimpEvent}) · {profile.staffSize} staff · {profile.eventName} in {profile.eventDays}d
-          </div>
+          <div className="text-xs text-muted-foreground mt-0.5">{summary}</div>
         </div>
         <span className="text-xs text-muted-foreground mr-1">Adjust</span>
         {open ? <ChevronUp size={15} className="text-muted-foreground" /> : <ChevronDown size={15} className="text-muted-foreground" />}
@@ -372,7 +282,7 @@ function FacilityPanel({ profile, setProfile }: {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Budget Level</label>
-              <select value={profile.budgetLevel} onChange={e => set("budgetLevel", e.target.value)}
+              <select value={profile.budgetLevel} onChange={e => set("budgetLevel", e.target.value as FacilityProfile["budgetLevel"])}
                 className="w-full mt-1 px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none">
                 <option value="lean">Lean — minimize spend</option>
                 <option value="moderate">Moderate — balanced</option>
@@ -381,7 +291,7 @@ function FacilityPanel({ profile, setProfile }: {
             </div>
             <div>
               <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Maintenance Staff</label>
-              <input type="number" min={1} max={20} value={profile.staffSize}
+              <input type="number" min={0} max={40} value={profile.staffSize}
                 onChange={e => set("staffSize", +e.target.value)}
                 className="w-full mt-1 px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none" />
             </div>
@@ -389,13 +299,15 @@ function FacilityPanel({ profile, setProfile }: {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Upcoming Event</label>
-              <input value={profile.eventName} onChange={e => set("eventName", e.target.value)}
+              <input value={profile.eventName} placeholder="None scheduled"
+                onChange={e => set("eventName", e.target.value)}
                 className="w-full mt-1 px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none" />
             </div>
             <div>
               <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Days Until Event</label>
-              <input type="number" min={1} value={profile.eventDays} onChange={e => set("eventDays", +e.target.value)}
-                className="w-full mt-1 px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none" />
+              <input type="number" min={0} value={profile.eventDays} disabled={!profile.eventName}
+                onChange={e => set("eventDays", +e.target.value)}
+                className="w-full mt-1 px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none disabled:opacity-50" />
             </div>
           </div>
         </div>
@@ -426,10 +338,8 @@ function RecCard({
         borderColor: isPending ? pc.color + "30" : isAccepted ? "#228B2240" : "var(--border)",
         opacity: isSkipped ? 0.5 : 1,
       }}>
-      {/* Card header */}
       <div className="p-4">
         <div className="flex items-start gap-3">
-          {/* Category icon */}
           <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5"
             style={{ background: catColor + "15" }}>
             <Icon size={18} style={{ color: catColor }} />
@@ -457,10 +367,9 @@ function RecCard({
           </button>
         </div>
 
-        {/* Quick info row */}
         <div className="flex flex-wrap gap-2 mt-3">
           <div className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Calendar size={11} /> <span className="font-medium text-foreground">{rec.suggestedDays}</span>
+            <Calendar size={11} /> <span className="font-medium text-foreground">{rec.suggestedDays.split(" · ")[0]}</span>
           </div>
           <div className="flex items-center gap-1 text-xs" style={{ color: catColor }}>
             <TrendingUp size={11} /> Stimp: {rec.impact.stimp}
@@ -474,10 +383,8 @@ function RecCard({
         </div>
       </div>
 
-      {/* Expanded content */}
       {expanded && (
         <div className="border-t border-border px-4 pt-4 pb-4 space-y-4">
-          {/* Why this? */}
           <div>
             <div className="flex items-center gap-1.5 mb-2">
               <Info size={13} style={{ color: pc.color }} />
@@ -493,13 +400,11 @@ function RecCard({
             </div>
           </div>
 
-          {/* How to do it */}
           <div>
             <div className="text-xs font-bold uppercase tracking-wide text-muted-foreground mb-1.5">Application Instructions</div>
             <p className="text-sm leading-relaxed text-slate-700">{rec.detail}</p>
           </div>
 
-          {/* Impact summary */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {[
               { label: "Stimp Effect", val: rec.impact.stimp, icon: BarChart2 },
@@ -517,7 +422,6 @@ function RecCard({
             ))}
           </div>
 
-          {/* Actions */}
           {isPending && (
             <div className="flex gap-2 pt-1">
               <button onClick={onAccept}
@@ -544,7 +448,6 @@ function RecCard({
         </div>
       )}
 
-      {/* Collapsed action row (pending only) */}
       {!expanded && isPending && (
         <div className="border-t border-border flex">
           <button onClick={onAccept}
@@ -568,8 +471,6 @@ function RecCard({
   );
 }
 
-// ── Weekly Plan Modal ─────────────────────────────────────────────────────────
-
 function WeeklyPlanModal({ recs, profile, notesUsed, onClose }: {
   recs: Recommendation[];
   profile: FacilityProfile;
@@ -580,36 +481,37 @@ function WeeklyPlanModal({ recs, profile, notesUsed, onClose }: {
   const [added, setAdded] = useState(false);
   const accepted = recs.filter(r => r.status === "accepted");
   const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const monday = mondayOfThisWeek();
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
 
-  // Build ISO dates for this week starting Monday
-  const today = new Date();
-  const monday = new Date(today);
-  monday.setDate(today.getDate() - ((today.getDay() + 6) % 7)); // rewind to Mon
-  const dayOffsets: Record<string, number> = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
-  const dateFor = (day: string) => {
-    const d = new Date(monday);
-    d.setDate(monday.getDate() + (dayOffsets[day] ?? 0));
-    return d.toISOString().slice(0, 10);
+  const dateForWeekday = (day: string) => {
+    const offsets: Record<string, number> = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
+    const date = new Date(monday);
+    date.setDate(monday.getDate() + (offsets[day] ?? 0));
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
   };
 
-  // Map accepted recs to days based on suggestedDays hints
-  const schedule: Record<string, string[]> = {
-    Mon: [], Tue: [], Wed: [], Thu: [], Fri: [], Sat: [], Sun: [],
+  const schedule: Record<string, string[]> = { Mon: [], Tue: [], Wed: [], Thu: [], Fri: [], Sat: [], Sun: [] };
+
+  const taskDates = (rec: Recommendation): string[] => {
+    const iso = rec.suggestedDays.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    if (iso) return [iso];
+    const text = rec.suggestedDays.toLowerCase();
+    if (text.includes("every") || text.includes("daily") || text.includes("nightly")) return days.map(dateForWeekday);
+    const matched = days.filter(day => text.includes(day.toLowerCase()));
+    return (matched.length ? matched : ["Mon"]).map(dateForWeekday);
   };
 
-  accepted.forEach(r => {
-    const d = r.suggestedDays.toLowerCase();
-    if (d.includes("every") || d.includes("daily") || d.includes("nightly")) {
-      days.forEach(day => schedule[day].push(r.title));
-    } else {
-      if (d.includes("mon")) schedule["Mon"].push(r.title);
-      if (d.includes("tue")) schedule["Tue"].push(r.title);
-      if (d.includes("wed")) schedule["Wed"].push(r.title);
-      if (d.includes("thu")) schedule["Thu"].push(r.title);
-      if (d.includes("fri")) schedule["Fri"].push(r.title);
-      if (d.includes("sat")) schedule["Sat"].push(r.title);
-      if (d.includes("sun")) schedule["Sun"].push(r.title);
-    }
+  accepted.forEach(rec => {
+    taskDates(rec).forEach(iso => {
+      if (!isoInRange(iso, monday, sunday)) return;
+      const label = new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" });
+      if (schedule[label]) schedule[label].push(rec.title);
+    });
   });
 
   const addAllToCalendar = () => {
@@ -622,40 +524,28 @@ function WeeklyPlanModal({ recs, profile, notesUsed, onClose }: {
       water: "all", chemical: "greens", topdress: "greens", prep: "all",
     };
 
-    const newTasks: any[] = [];
-
+    const newTasks: Task[] = [];
     accepted.forEach(rec => {
-      const d = rec.suggestedDays.toLowerCase();
-      const isDaily = d.includes("every") || d.includes("daily") || d.includes("nightly");
-
-      const targetDays = isDaily
-        ? days
-        : days.filter(day => d.includes(day.toLowerCase()));
-
-      if (targetDays.length === 0) targetDays.push("Mon"); // fallback
-
-      targetDays.forEach(day => {
+      const dates = taskDates(rec);
+      dates.forEach(date => {
         newTasks.push({
-          id: `wp-${rec.id}-${day}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          id: `wp-${rec.id}-${date}-${Math.random().toString(36).slice(2, 8)}`,
           title: rec.title,
-          date: dateFor(day),
+          date,
           type: CAT_TO_TYPE[rec.category] ?? "weekly",
           area: CAT_TO_AREA[rec.category] ?? "greens",
           assignedTo: [],
           status: "pending",
           notes: rec.detail,
-          priority: rec.priority === "urgent" ? "high" : rec.priority === "high" ? "high" : "medium",
+          priority: rec.priority === "urgent" || rec.priority === "high" ? "high" : "medium",
         });
       });
     });
 
-    setTasks(prev => {
-      const existingIds = new Set(prev.map(t => t.id));
-      return [...prev, ...newTasks.filter(t => !existingIds.has(t.id))];
-    });
+    setTasks(prev => [...prev, ...newTasks]);
     setAdded(true);
     toast.success(`Weekly plan applied — ${newTasks.length} tasks added to calendar`, {
-      description: `${accepted.length} recommendations scheduled for this week`,
+      description: `${accepted.length} recommendations scheduled`,
     });
     setTimeout(() => { onClose(); navigateTo("calendar"); }, 800);
   };
@@ -663,7 +553,6 @@ function WeeklyPlanModal({ recs, profile, notesUsed, onClose }: {
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-start justify-center p-4 overflow-y-auto">
       <div className="bg-card rounded-2xl shadow-2xl w-full max-w-3xl my-8">
-        {/* Header */}
         <div className="p-6 border-b border-border flex items-start justify-between" style={{ background: "var(--primary)" }}>
           <div>
             <div className="text-xs font-bold uppercase tracking-widest mb-1" style={{ color: "rgba(255,255,255,0.6)" }}>Generated Weekly Plan</div>
@@ -671,7 +560,9 @@ function WeeklyPlanModal({ recs, profile, notesUsed, onClose }: {
               {profile.greensGrass} · {new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" })}
             </h2>
             <p className="text-sm mt-0.5" style={{ color: "rgba(255,255,255,0.7)" }}>
-              {accepted.length} accepted recommendations · Event in {profile.eventDays} days · Target Stimp {profile.stimpEvent}
+              {accepted.length} accepted recommendation{accepted.length === 1 ? "" : "s"}
+              {profile.eventName ? ` · ${profile.eventName} in ${profile.eventDays} days` : ""}
+              {` · Target Stimp ${profile.eventName ? profile.stimpEvent : profile.stimpNormal}`}
             </p>
             {notesUsed > 0 && (
               <div className="flex items-center gap-1.5 mt-2 px-2 py-1 rounded-full w-fit text-xs font-semibold"
@@ -684,7 +575,6 @@ function WeeklyPlanModal({ recs, profile, notesUsed, onClose }: {
           <button onClick={onClose} className="text-white/60 hover:text-white transition-colors"><X size={20} /></button>
         </div>
 
-        {/* Schedule grid */}
         <div className="p-6">
           <div className="text-xs font-bold uppercase tracking-wide text-muted-foreground mb-4">Week at a Glance</div>
           <div className="grid grid-cols-7 gap-1.5">
@@ -703,7 +593,6 @@ function WeeklyPlanModal({ recs, profile, notesUsed, onClose }: {
             ))}
           </div>
 
-          {/* Accepted list */}
           <div className="mt-6 border-t border-border pt-5">
             <div className="text-xs font-bold uppercase tracking-wide text-muted-foreground mb-3">Scheduled Tasks ({accepted.length})</div>
             <div className="space-y-2">
@@ -717,7 +606,7 @@ function WeeklyPlanModal({ recs, profile, notesUsed, onClose }: {
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-medium truncate">{r.title}</div>
-                      <div className="text-xs text-muted-foreground">{r.suggestedDays}</div>
+                      <div className="text-xs text-muted-foreground">{r.suggestedDays.split(" · ")[0]}</div>
                     </div>
                     <div className="text-xs text-muted-foreground">{r.impact.labor}</div>
                   </div>
@@ -754,93 +643,100 @@ function WeeklyPlanModal({ recs, profile, notesUsed, onClose }: {
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export function WeeklyPlanPage() {
-  const { navigateTo, grassConfig, courseSettings, weather, smartNotes } = useApp();
+  const {
+    grassConfig, courseSettings, weather, smartNotes, staff, events,
+    tasks, weeklyRounds, moistureLogs, greenSpeedLogs,
+  } = useApp();
 
   const greensGrass = grassConfig?.find(g => g.area === "Greens")?.grassType ?? "Pencross Bent Grass";
+  const targetStimp = courseSettings?.targetStimp ?? 10.5;
+  const todayIso = isoDate();
+  const upcoming = useMemo(() => {
+    return [...events]
+      .filter(event => event.date >= todayIso)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title))[0];
+  }, [events, todayIso]);
 
   const [profile, setProfile] = useState<FacilityProfile>({
     greensGrass,
-    stimpNormal: courseSettings?.targetStimp ?? 10.5,
-    stimpEvent:  11.0,
+    stimpNormal: targetStimp,
+    stimpEvent: targetStimp,
     budgetLevel: "moderate",
-    staffSize:   5,
-    eventName:   "Member-Guest",
-    eventDays:   12,
+    staffSize: staff.length,
+    eventName: upcoming?.title ?? "",
+    eventDays: upcoming ? Math.max(0, daysUntil(upcoming.date)) : 0,
   });
 
-  // Sync profile when courseSettings change
-  const targetStimp = courseSettings?.targetStimp ?? 10.5;
-  React.useEffect(() => {
-    setProfile(p => ({ ...p, stimpNormal: targetStimp, greensGrass }));
-  }, [targetStimp, greensGrass]);
+  useEffect(() => {
+    setProfile(prev => ({
+      ...prev,
+      greensGrass,
+      stimpNormal: targetStimp,
+      staffSize: staff.length,
+      eventName: upcoming?.title ?? "",
+      eventDays: upcoming ? Math.max(0, daysUntil(upcoming.date)) : 0,
+      stimpEvent: upcoming ? prev.stimpEvent : targetStimp,
+    }));
+  }, [greensGrass, targetStimp, staff.length, upcoming]);
 
-  // Smart notes that influence recommendations
-  const influencingNotes = useMemo(() =>
-    smartNotes.filter(n => n.influencesRecs), [smartNotes]);
+  const influencingNotes = useMemo(() => smartNotes.filter(n => n.influencesRecs), [smartNotes]);
 
-  // Dynamically build recommendations from INITIAL_RECS, tweaking based on live weather + notes
-  const buildDynamicRecs = (): Recommendation[] => {
-    const base = INITIAL_RECS.map(r => ({ ...r, status: "pending" as RecStatus }));
-    const current = weather.current;
-    if (!current) return base;
+  const effectiveGrass = useMemo(
+    () => grassConfig.map(g => g.area === "Greens" ? { ...g, grassType: profile.greensGrass } : g),
+    [grassConfig, profile.greensGrass],
+  );
 
-    return base.map(r => {
-      // Upgrade Dollar Spot to urgent if weather confirms high risk
-      if (r.id === "r1" && current.humidity > 78 && current.dewPoint > 58) {
-        const notesMention = influencingNotes.some(n => n.tags.some(t => t.includes("dollar spot") || t.includes("fungicide")));
-        return {
-          ...r,
-          priority: "urgent" as Priority,
-          why: [
-            ...r.why,
-            ...(notesMention ? [`📝 Your Smart Notes confirm active dollar spot observed on greens`] : []),
-          ],
-        };
-      }
-      // Upgrade irrigation rec if heat stress detected
-      if (r.id === "r6" && (current.temp > 90 || (current.soilTemp ?? 78) > 80)) {
-        return {
-          ...r,
-          priority: "urgent" as Priority,
-          subtitle: `${r.subtitle} · Heat stress risk active — ${current.temp}°F air temp`,
-        };
-      }
-      // Adjust mowing note based on actual soil temp
-      if (r.id === "r2" && current.soilTemp) {
-        return {
-          ...r,
-          why: r.why.map(w => w.startsWith("Soil temp") ? `Soil temp ${current.soilTemp}°F — bentgrass in active heat stress zone (threshold 78°F)` : w),
-        };
-      }
-      // Add note influence badge to relevant recs
-      const noteMatch = influencingNotes.find(n =>
-        (r.category === "groom" && n.tags.some(t => t.includes("verticut") || t.includes("grain"))) ||
-        (r.category === "chemical" && n.tags.some(t => t.includes("fungicide") || t.includes("disease"))) ||
-        (r.category === "aerate" && n.tags.some(t => t.includes("aerat") || t.includes("compaction")))
-      );
-      if (noteMatch) {
-        return { ...r, why: [...r.why, `📝 Smart Note (${noteMatch.date.slice(5)}): ${noteMatch.content.slice(0, 80)}…`] };
-      }
-      return r;
-    });
-  };
+  const engineRecs = useMemo(() => {
+    if (weather.loading && !weather.current) return [];
+    return computeRecommendations(
+      effectiveGrass,
+      weather,
+      { ...courseSettings, targetStimp: profile.stimpNormal },
+      tasks,
+      events,
+      weeklyRounds,
+      { smartNotes, moistureLogs, greenSpeedLogs },
+    );
+  }, [effectiveGrass, weather, courseSettings, profile.stimpNormal, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs]);
 
-  const [recs, setRecs] = useState<Recommendation[]>(INITIAL_RECS);
+  const [statusById, setStatusById] = useState<Record<string, RecStatus>>({});
   const [filterCat, setFilterCat] = useState<string>("all");
   const [showPlan, setShowPlan] = useState(false);
   const [generating, setGenerating] = useState(false);
 
+  const recs = useMemo(() => {
+    const cards = engineRecs.map(rec => toCard(rec, statusById[rec.id] ?? "pending"));
+    if (profile.eventName && profile.eventDays >= 0 && profile.eventDays <= 45 && upcoming) {
+      const when = scheduleLabel(upcoming.date);
+      cards.unshift({
+        id: `event-prep-${upcoming.id}`,
+        category: "prep",
+        priority: profile.eventDays <= 7 ? "urgent" : "high",
+        title: `${profile.eventName} preparation`,
+        subtitle: `${profile.eventDays} day${profile.eventDays === 1 ? "" : "s"} out · ${upcoming.golferCount ? `${upcoming.golferCount} golfers` : "Course event"}`,
+        why: [
+          `${profile.eventName} is on ${when.split(" · ")[0]}.`,
+          `${profile.staffSize} staff ${profile.staffSize === 1 ? "is" : "are"} on the roster for setup.`,
+          "Hold stressful cultural work that will not recover before the event.",
+        ],
+        detail: `Plan pins, bunker edges, and traffic flow around the live forecast. Brief the crew and keep mowing and rolling inside what the current temperatures allow. Target stimp ${profile.stimpEvent} only if the turf can take it.`,
+        impact: { stimp: `Target ${profile.stimpEvent}`, health: "Keep the course playable", labor: "Prep across the week", cost: "$0–$200 (supplies)" },
+        suggestedDays: when,
+        status: statusById[`event-prep-${upcoming.id}`] ?? "pending",
+      });
+    }
+    return cards;
+  }, [engineRecs, statusById, profile.eventName, profile.eventDays, profile.staffSize, profile.stimpEvent, upcoming]);
+
   const update = (id: string, status: RecStatus) =>
-    setRecs(prev => prev.map(r => r.id === id ? { ...r, status } : r));
+    setStatusById(prev => ({ ...prev, [id]: status }));
 
   const generatePlan = () => {
     setGenerating(true);
-    setTimeout(() => {
-      const dynamic = buildDynamicRecs();
-      setRecs(dynamic);
+    window.setTimeout(() => {
       setGenerating(false);
       setShowPlan(true);
-    }, 900);
+    }, 400);
   };
 
   const acceptedCount = recs.filter(r => r.status === "accepted").length;
@@ -858,32 +754,28 @@ export function WeeklyPlanPage() {
   ];
 
   const visible = recs.filter(r => filterCat === "all" || r.category === filterCat);
+  const subtitle = profile.eventName
+    ? `Climate-driven recommendations for ${profile.greensGrass} · ${profile.eventName} in ${profile.eventDays} days`
+    : `Climate-driven recommendations for ${profile.greensGrass}`;
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-6 pb-28 lg:pb-8">
-      {/* Page header */}
       <div className="flex items-start justify-between mb-5">
         <div>
           <h1 className="text-2xl font-bold" style={{ fontFamily: "'Libre Baskerville', serif" }}>
             Weekly Maintenance Plan
           </h1>
-          <p className="text-muted-foreground text-sm mt-0.5">
-            Climate-driven recommendations for {profile.greensGrass} · {profile.eventName} in {profile.eventDays} days
-          </p>
+          <p className="text-muted-foreground text-sm mt-0.5">{subtitle}</p>
         </div>
-        <button onClick={() => setRecs(INITIAL_RECS)}
+        <button onClick={() => setStatusById({})}
           className="p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors" title="Reset">
           <RefreshCw size={15} />
         </button>
       </div>
 
-      {/* Climate intelligence */}
-      <ClimateBar />
-
-      {/* Facility profile */}
+      <ClimateBar eventName={profile.eventName} eventDays={profile.eventDays} />
       <FacilityPanel profile={profile} setProfile={setProfile} />
 
-      {/* Category filter */}
       <div className="flex gap-1 flex-wrap mb-4">
         {cats.map(c => (
           <button key={c.id} onClick={() => setFilterCat(c.id)}
@@ -898,8 +790,14 @@ export function WeeklyPlanPage() {
         </div>
       </div>
 
-      {/* Recommendation cards */}
       <div className="space-y-3 mb-6">
+        {visible.length === 0 && (
+          <div className="bg-card rounded-2xl border border-border p-6 text-sm text-muted-foreground text-center">
+            {weather.loading && !weather.current
+              ? "Waiting for the live forecast before building this week’s plan."
+              : "Nothing in this category conflicts with the current forecast."}
+          </div>
+        )}
         {visible.map(rec => (
           <RecCard
             key={rec.id}
@@ -911,7 +809,6 @@ export function WeeklyPlanPage() {
         ))}
       </div>
 
-      {/* Smart notes influence banner */}
       {influencingNotes.length > 0 && (
         <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl border mb-4 text-xs font-medium"
           style={{ background: "#f5f0ff", borderColor: "#8e44ad30", color: "#8e44ad" }}>
@@ -921,7 +818,6 @@ export function WeeklyPlanPage() {
         </div>
       )}
 
-      {/* Generate plan CTA */}
       <div className="bg-card rounded-2xl border border-border p-5">
         <div className="flex flex-col sm:flex-row items-center gap-4 mb-4">
           <div className="flex-1 text-center sm:text-left">
@@ -945,16 +841,23 @@ export function WeeklyPlanPage() {
           </button>
         </div>
 
-        {/* Accept-all shortcut */}
         {pendingCount > 0 && (
           <div className="flex gap-2 pt-3 border-t border-border">
             <button
-              onClick={() => setRecs(prev => prev.map(r => r.status === "pending" ? { ...r, status: "accepted" } : r))}
+              onClick={() => setStatusById(prev => {
+                const next = { ...prev };
+                recs.forEach(rec => { if ((next[rec.id] ?? "pending") === "pending") next[rec.id] = "accepted"; });
+                return next;
+              })}
               className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold border text-green-700 bg-green-50 border-green-200 hover:bg-green-100 transition-colors">
               <Check size={12} /> Accept All {pendingCount} Pending
             </button>
             <button
-              onClick={() => setRecs(prev => prev.map(r => r.status === "pending" ? { ...r, status: "skipped" } : r))}
+              onClick={() => setStatusById(prev => {
+                const next = { ...prev };
+                recs.forEach(rec => { if ((next[rec.id] ?? "pending") === "pending") next[rec.id] = "skipped"; });
+                return next;
+              })}
               className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-border text-muted-foreground hover:bg-muted transition-colors">
               <X size={12} /> Skip Pending
             </button>
@@ -962,7 +865,6 @@ export function WeeklyPlanPage() {
         )}
       </div>
 
-      {/* Weekly plan modal */}
       {showPlan && (
         <WeeklyPlanModal recs={recs} profile={profile} notesUsed={influencingNotes.length} onClose={() => setShowPlan(false)} />
       )}
