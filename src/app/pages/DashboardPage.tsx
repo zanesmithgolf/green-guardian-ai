@@ -49,11 +49,14 @@ function WeatherIcon({ code, size = 20 }: { code: number; size?: number }) {
 const TodayRecommendedActions = () => {
   const {
     tasks, setTasks, grassConfig, weather, courseSettings, events, weeklyRounds,
-    smartNotes, setSmartNotes, staff, moistureLogs, greenSpeedLogs,
+    smartNotes, setSmartNotes, staff, moistureLogs, greenSpeedLogs, annualBudget, budgetEntries,
   } = useApp();
   const recommendations = useMemo(
-    () => computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, { smartNotes, moistureLogs, greenSpeedLogs }),
-    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs],
+    () => computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, {
+      smartNotes, moistureLogs, greenSpeedLogs, staffCount: staff.length, annualBudget,
+      budgetSpent: budgetEntries.reduce((sum, entry) => sum + entry.amount, 0),
+    }),
+    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff.length, annualBudget, budgetEntries],
   );
   const actions = recommendations
     .filter(rec => rec.urgency !== "upcoming")
@@ -309,10 +312,13 @@ const QuickLogs = () => {
 // ── Smart Plan CTA ────────────────────────────────────────────────────────────
 
 const SmartPlanCTA = () => {
-  const { navigateTo, weather, grassConfig, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs } = useApp();
+  const { navigateTo, weather, grassConfig, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff, annualBudget, budgetEntries } = useApp();
   const recs = useMemo(() =>
-    computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, { smartNotes, moistureLogs, greenSpeedLogs }),
-    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs]
+    computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, {
+      smartNotes, moistureLogs, greenSpeedLogs, staffCount: staff.length, annualBudget,
+      budgetSpent: budgetEntries.reduce((sum, entry) => sum + entry.amount, 0),
+    }),
+    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff.length, annualBudget, budgetEntries]
   );
   const urgent = recs.filter(r => r.urgency === "urgent").length;
   const recommended = recs.filter(r => r.urgency === "recommended").length;
@@ -551,10 +557,13 @@ const TasksCard = () => {
 // ── Aerify & Verticut Advisor ─────────────────────────────────────────────────
 
 const AerifyAdvisor = () => {
-  const { tasks, setTasks, grassConfig, navigateTo, courseSettings, weather, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs } = useApp();
+  const { tasks, setTasks, grassConfig, navigateTo, courseSettings, weather, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff, annualBudget, budgetEntries } = useApp();
   const recs = useMemo(() =>
-    computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, { smartNotes, moistureLogs, greenSpeedLogs }),
-    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs]
+    computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, {
+      smartNotes, moistureLogs, greenSpeedLogs, staffCount: staff.length, annualBudget,
+      budgetSpent: budgetEntries.reduce((sum, entry) => sum + entry.amount, 0),
+    }),
+    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff.length, annualBudget, budgetEntries]
   );
   const aerifyRec = recs.find(r => r.id === "aerify-greens");
   const verticutRec = recs.find(r => r.id === "verticut-greens");

@@ -400,12 +400,15 @@ const CATEGORY_ICON: Record<string, string> = {
 };
 
 function LiveDecisionImpactPanel() {
-  const { grassConfig, weather, courseSettings, tasks, events, weeklyRounds, navigateTo, smartNotes, moistureLogs, greenSpeedLogs } = useApp();
+  const { grassConfig, weather, courseSettings, tasks, events, weeklyRounds, navigateTo, smartNotes, moistureLogs, greenSpeedLogs, staff, annualBudget, budgetEntries } = useApp();
   const [open, setOpen] = useState(true);
 
   const recs = React.useMemo(
-    () => computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, { smartNotes, moistureLogs, greenSpeedLogs }),
-    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs]
+    () => computeRecommendations(grassConfig, weather, courseSettings, tasks, events, weeklyRounds, {
+      smartNotes, moistureLogs, greenSpeedLogs, staffCount: staff.length, annualBudget,
+      budgetSpent: budgetEntries.reduce((sum, entry) => sum + entry.amount, 0),
+    }),
+    [grassConfig, weather, courseSettings, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff.length, annualBudget, budgetEntries]
   );
 
   const urgent      = recs.filter(r => r.urgency === "urgent");

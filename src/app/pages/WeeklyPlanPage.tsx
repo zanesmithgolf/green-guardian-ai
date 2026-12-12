@@ -659,7 +659,7 @@ function WeeklyPlanModal({ recs, profile, notesUsed, onClose }: {
 export function WeeklyPlanPage() {
   const {
     grassConfig, courseSettings, weather, smartNotes, staff, events,
-    tasks, weeklyRounds, moistureLogs, greenSpeedLogs,
+    tasks, weeklyRounds, moistureLogs, greenSpeedLogs, annualBudget, budgetEntries,
   } = useApp();
 
   const greensGrass = grassConfig?.find(g => g.area === "Greens")?.grassType ?? "creeping-bent-penncross";
@@ -709,9 +709,12 @@ export function WeeklyPlanPage() {
       tasks,
       events,
       weeklyRounds,
-      { smartNotes, moistureLogs, greenSpeedLogs },
+      {
+        smartNotes, moistureLogs, greenSpeedLogs, staffCount: staff.length, annualBudget,
+        budgetSpent: budgetEntries.reduce((sum, entry) => sum + entry.amount, 0),
+      },
     );
-  }, [effectiveGrass, weather, courseSettings, profile.stimpNormal, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs]);
+  }, [effectiveGrass, weather, courseSettings, profile.stimpNormal, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff.length, annualBudget, budgetEntries]);
 
   const [statusById, setStatusById] = useState<Record<string, RecStatus>>({});
   const [filterCat, setFilterCat] = useState<string>("all");
