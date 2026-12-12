@@ -8,6 +8,8 @@ import {
   type ForecastSnapshot,
 } from "../lib/agronomy.ts";
 import { activeStand, standGrowthPotential, turfLabel, turfProfile } from "../lib/turfgrass.ts";
+import { formatWindow, predictFrostMornings } from "../lib/delays.ts";
+import { courseLocalStamp } from "../lib/weather-parse.ts";
 
 export interface ComputedRecommendation {
   id: string;
@@ -384,6 +386,34 @@ export function computeRecommendations(
       taskType: "special",
       taskPriority: "medium",
     });
+  }
+
+  const offset = weather.utcOffsetSeconds;
+  if (weather.delayHours && offset != null) {
+    const mornings = predictFrostMornings({
+      hours: weather.delayHours,
+      sunrises: weather.sunrises ?? [],
+      nowLocal: courseLocalStamp(now, offset).slice(0, 16),
+    });
+    const activeMorning = mornings.find(morning => morning.likelihood === "likely" || morning.likelihood === "possible");
+    const withoutSnapshot = recs.filter(rec => rec.id !== "frost-delay");
+    recs.length = 0;
+    if (activeMorning) {
+      recs.push({
+        id: "frost-delay",
+        title: activeMorning.likelihood === "likely" ? "Frost delay — keep traffic off the turf" : "Frost possible — check the leaf before traffic",
+        urgency: activeMorning.likelihood === "likely" ? "urgent" : "recommended",
+        area: "all",
+        category: "cultural",
+        reason: activeMorning.reason,
+        detail: `Frost window ${formatWindow(activeMorning.windowStart, activeMorning.windowEnd)}. Expected clear ${activeMorning.clearStart ? formatWindow(activeMorning.clearStart, activeMorning.clearEnd) : "once the leaf is frost-free"}. Do not mow, roll, or drive on frosted turf.`,
+        suggestedDate: activeMorning.date || nextWeekday(0, now),
+        basedOn: activeMorning.basedOn,
+        taskType: "special",
+        taskPriority: activeMorning.likelihood === "likely" ? "high" : "medium",
+      });
+    }
+    recs.push(...withoutSnapshot);
   }
 
   const annual = finite(context?.annualBudget);

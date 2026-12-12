@@ -9,6 +9,9 @@ import {
 import { useApp, SmartNote, Task } from "../App";
 import { computeRecommendations, computeEstimatedStimp } from "../utils/recommendations";
 import { turfLabel, turfProfile } from "../lib/turfgrass";
+import { DelayOutlook } from "../components/DelayOutlook";
+import { courseLocalStamp } from "../lib/weather-parse";
+import { predictFrostMornings, predictRainDelay } from "../lib/delays";
 import { findRelatedNotes } from "../utils/smartNotes";
 import { toast } from "sonner";
 import { Button } from "../components/ui/button";
@@ -380,6 +383,9 @@ const SmartPlanCTA = () => {
 const WeatherCard = () => {
   const { weather } = useApp();
   const { current, loading, error, daily } = weather;
+  const nowLocal = weather.utcOffsetSeconds == null ? "" : courseLocalStamp(new Date(), weather.utcOffsetSeconds).slice(0, 16);
+  const frostMorning = predictFrostMornings({ hours: weather.delayHours ?? [], sunrises: weather.sunrises ?? [], nowLocal })[0];
+  const rainDelay = predictRainDelay({ hours: weather.delayHours ?? [], nowLocal });
 
   if (loading) return (
     <div className="bg-card rounded-xl border border-border p-5 flex items-center justify-center h-48">
@@ -419,8 +425,8 @@ const WeatherCard = () => {
       </div>
       <div className="mt-3 grid grid-cols-3 gap-1.5">
         {[
-          { label: "Frost Risk", val: current.temp <= 40 ? "Moderate" : "Low", color: current.temp <= 40 ? "#2563eb" : "#16a34a" },
-          { label: "Rain Today", val: `${daily[0]?.rain ?? "—"}%`, color: (daily[0]?.rain ?? 0) >= 60 ? "#2980b9" : "#16a34a" },
+          { label: "Frost", val: frostMorning?.likelihood ?? "n/a", color: frostMorning?.likelihood === "likely" || frostMorning?.likelihood === "possible" ? "#2563eb" : "#16a34a" },
+          { label: "Rain", val: rainDelay.status === "play" ? "Play on" : rainDelay.status === "cart-path" ? "Paths" : rainDelay.status === "closure" ? "Closure" : rainDelay.status === "lightning" ? "Lightning" : "n/a", color: rainDelay.status === "play" ? "#16a34a" : "#2980b9" },
           { label: "Soil Temp", val: current.soilTemp != null ? `${current.soilTemp}°F` : "—", color: "var(--muted-foreground)" },
         ].map(({ label, val, color }) => (
           <div key={label} className="rounded-lg px-2 py-1.5 text-center" style={{ background: color + "12" }}>
@@ -468,8 +474,7 @@ const AlertStrip = () => {
   const { current, daily } = weather;
   if (!current) return null;
   const alerts: { color: string; text: string }[] = [];
-  if (current.temp <= 40) alerts.push({ color: "#2563eb", text: `Frost risk — Air ${current.temp}°F` });
-  if ((daily[0]?.rain ?? 0) >= 60) alerts.push({ color: "#2980b9", text: `Rain likely — ${daily[0].rain}% chance today` });
+  if ((daily[0]?.rain ?? 0) >= 60) alerts.push({ color: "#2980b9", text: `Rain chance today ${daily[0].rain}% — see the rain delay forecast` });
   if (current.humidity >= 78) alerts.push({ color: "#b5870c", text: `Disease pressure — Humidity ${current.humidity}%` });
   if (!alerts.length) return null;
   return (
@@ -893,6 +898,10 @@ export function DashboardPage() {
       <SmartPlanCTA />
 
       {/* Top row: Weather + Forecast + Tasks */}
+      <div className="mb-4">
+        <DelayOutlook />
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
         <WeatherCard />
         <div className="lg:col-span-2 flex flex-col gap-4">

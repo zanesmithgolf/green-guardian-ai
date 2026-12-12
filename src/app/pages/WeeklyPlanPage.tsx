@@ -12,7 +12,10 @@ import { computeRecommendations, type ComputedRecommendation } from "../utils/re
 import { daysUntil, isoDate } from "../utils/dates";
 import { GrassTypeCombobox } from "../components/GrassTypeCombobox";
 import { activeStand, standGrowthPotential, turfLabel, turfProfile, turfSusceptible } from "../lib/turfgrass";
-import { assessFrost, fiveDayMean, forecastFromWeather, smithKernsProbability, DOLLAR_SPOT_ACTION } from "../lib/agronomy";
+import { fiveDayMean, forecastFromWeather, smithKernsProbability, DOLLAR_SPOT_ACTION } from "../lib/agronomy";
+import { DelayOutlook } from "../components/DelayOutlook";
+import { courseLocalStamp } from "../lib/weather-parse";
+import { predictFrostMornings, predictRainDelay } from "../lib/delays";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -162,18 +165,21 @@ function ClimateBar({ eventName, eventDays, greensGrass }: { eventName: string; 
   const dollarSpot = dollarProbability != null && dollarProbability >= DOLLAR_SPOT_ACTION && (gp ?? 0) >= 0.3;
   const brownPatch = stand === "cool" && turfSusceptible(turf, "brown-patch", stand) && low != null && humidity != null && low >= 68 && humidity >= 90;
   const heatStress = stand === "cool" && turf.heatStressSoilF != null && soilTemp != null && soilTemp > turf.heatStressSoilF;
-  const frost = assessFrost({
-    airTempF: temp,
-    surfaceTempF: soilTemp,
-    windMph: current?.windSpeed ?? null,
-    cloudCover: current?.cloudCover ?? null,
-  }).delay;
+  const nowLocal = weather.utcOffsetSeconds == null ? "" : courseLocalStamp(new Date(), weather.utcOffsetSeconds).slice(0, 16);
+  const frostMorning = predictFrostMornings({
+    hours: weather.delayHours ?? [],
+    sunrises: weather.sunrises ?? [],
+    nowLocal,
+  })[0];
+  const rainDelay = predictRainDelay({ hours: weather.delayHours ?? [], nowLocal });
+  const frost = frostMorning?.likelihood === "likely" || frostMorning?.likelihood === "possible";
 
   const risks = [
     { label: dollarProbability == null ? "Dollar Spot n/a" : `Dollar Spot ${Math.round(dollarProbability * 100)}%`, active: dollarSpot, color: "#c0392b" },
     { label: low == null || humidity == null ? "Brown Patch n/a" : "Brown Patch", active: brownPatch, color: "#d97706" },
     { label: gp == null ? "Growth n/a" : `Growth ${Math.round(gp * 100)}%`, active: heatStress, color: "#e67e22" },
-    { label: temp == null && soilTemp == null ? "Frost n/a" : "Frost", active: frost, color: "#2563eb" },
+    { label: !frostMorning || frostMorning.likelihood === "unknown" ? "Frost n/a" : `Frost ${frostMorning.likelihood}`, active: frost, color: "#2563eb" },
+    { label: rainDelay.status === "unknown" ? "Rain delay n/a" : rainDelay.status === "play" ? "Rain play on" : rainDelay.status === "cart-path" ? "Cart path only" : rainDelay.status === "closure" ? "Rain closure" : "Lightning hold", active: rainDelay.status === "closure" || rainDelay.status === "lightning" || rainDelay.status === "cart-path", color: "#1d4ed8" },
   ];
 
   const readings = [
@@ -233,7 +239,7 @@ function ClimateBar({ eventName, eventDays, greensGrass }: { eventName: string; 
               ? { background: r.color + "15", borderColor: r.color + "40", color: r.color }
               : { background: "#f0fdf4", borderColor: "#228B2230", color: "#228B22" }}>
             {r.active ? <AlertTriangle size={10} /> : <Check size={10} />}
-            {r.label}{r.label.includes("%") || r.label.endsWith("n/a") ? "" : r.active ? ": RISK" : ": Low"}
+            {r.label}{r.label.includes("%") || r.label.endsWith("n/a") || r.label.startsWith("Frost") || r.label.startsWith("Rain") || r.label.startsWith("Cart") || r.label.startsWith("Lightning") ? "" : r.active ? ": RISK" : ": Low"}
           </div>
         ))}
         {eventName && (
@@ -797,6 +803,9 @@ export function WeeklyPlanPage() {
       </div>
 
       <ClimateBar eventName={profile.eventName} eventDays={profile.eventDays} greensGrass={profile.greensGrass} />
+      <div className="mb-4">
+        <DelayOutlook />
+      </div>
       <FacilityPanel profile={profile} setProfile={setProfile} />
 
       <div className="flex gap-1 flex-wrap mb-4">

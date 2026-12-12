@@ -10,7 +10,7 @@ import {
 } from "recharts";
 import { useApp } from "../App";
 import { useLightning, fmtExpires } from "../hooks/useLightning";
-import { assessFrost } from "../lib/agronomy";
+import { DelayOutlook } from "../components/DelayOutlook";
 
 // WMO code → icon type
 function codeToIcon(code: number): "sun" | "partly" | "cloud" | "rain" | "storm" | "snow" {
@@ -168,77 +168,6 @@ function LightningTracker({ lat, lon }: { lat?: number; lon?: number }) {
   );
 }
 
-function FrostDelayCard({ airTemp, soilTempOverride, windMph, cloudCover }: { airTemp: number | null; soilTempOverride: number | null; windMph: number | null; cloudCover: number | null }) {
-  const [override, setOverride] = useState<number | null>(null);
-  const groundTemp = override ?? soilTempOverride;
-  const frost = assessFrost({
-    airTempF: airTemp,
-    surfaceTempF: groundTemp,
-    windMph,
-    cloudCover,
-  });
-  const isFrostRisk = frost.delay;
-
-  return (
-    <div className="bg-card rounded-xl border border-border p-5">
-      <div className="flex items-center gap-2 mb-3">
-        <Snowflake size={16} style={{ color: "#60a5fa" }} />
-        <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Frost Delay Predictor</span>
-      </div>
-      <div className="grid grid-cols-2 gap-3 mb-4">
-        <div className="text-center p-3 rounded-lg" style={{ background: "var(--muted)" }}>
-          <Thermometer size={16} className="mx-auto mb-1 text-muted-foreground" />
-          <div className="text-xs text-muted-foreground">Air Temp</div>
-          <div className="text-xl font-bold tabular-nums" style={{ fontFamily: "'DM Mono', monospace" }}>{airTemp == null ? "—" : `${airTemp}°F`}</div>
-          <div className="text-xs text-muted-foreground">Live</div>
-        </div>
-        <div className="text-center p-3 rounded-lg" style={{ background: "var(--muted)" }}>
-          <Thermometer size={16} className="mx-auto mb-1" style={{ color: "#60a5fa" }} />
-          <div className="text-xs text-muted-foreground">Ground Temp</div>
-          <div className="text-xl font-bold tabular-nums" style={{ fontFamily: "'DM Mono', monospace", color: "#60a5fa" }}>{groundTemp == null ? "—" : `${groundTemp}°F`}</div>
-          <div className="text-xs text-muted-foreground">{override != null ? "Override" : soilTempOverride != null ? "Live" : "Not reported"}</div>
-        </div>
-      </div>
-      <div className="mb-3">
-        <label className="text-xs text-muted-foreground">Optional surface override — move the slider to enter a reading:</label>
-        <input type="range" min={28} max={50} value={groundTemp ?? 32} onChange={e => setOverride(+e.target.value)}
-          className="w-full mt-1 accent-primary" />
-      </div>
-      <div className={`p-3 rounded-lg text-sm font-semibold text-center ${isFrostRisk ? "text-blue-700" : "text-green-700"}`}
-        style={{ background: isFrostRisk ? "#60a5fa15" : "#16a34a15" }}>
-        {isFrostRisk
-          ? frost.reason
-          : "No frost delay from the current air, surface, wind, and cloud readings. Traffic can go out once you confirm the canopy is dry."}
-      </div>
-    </div>
-  );
-}
-
-function RainDelayCard({ rainChance }: { rainChance: number }) {
-  const isDelay = rainChance >= 60;
-  return (
-    <div className="bg-card rounded-xl border border-border p-5">
-      <div className="flex items-center gap-2 mb-3">
-        <CloudRain size={16} style={{ color: "#2980b9" }} />
-        <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Rain Delay Risk</span>
-      </div>
-      <div className="text-center py-6">
-        <div className="text-5xl font-bold tabular-nums mb-1" style={{ fontFamily: "'DM Mono', monospace", color: rainChance >= 60 ? "#2980b9" : rainChance >= 30 ? "#f59e0b" : "#16a34a" }}>
-          {rainChance}%
-        </div>
-        <div className="text-sm text-muted-foreground">Precipitation probability today</div>
-      </div>
-      <div className="h-2 rounded-full overflow-hidden mb-3" style={{ background: "var(--muted)" }}>
-        <div className="h-full rounded-full transition-all" style={{ width: `${rainChance}%`, background: rainChance >= 60 ? "#2980b9" : rainChance >= 30 ? "#f59e0b" : "#16a34a" }} />
-      </div>
-      <div className={`p-3 rounded-lg text-sm font-semibold text-center ${isDelay ? "text-blue-700" : "text-green-700"}`}
-        style={{ background: isDelay ? "#2980b915" : "#16a34a15" }}>
-        {isDelay ? "🌧 Rain delay likely — monitor conditions" : "✓ Low rain risk — normal operations expected"}
-      </div>
-    </div>
-  );
-}
-
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (!active || !payload?.length) return null;
   return (
@@ -260,9 +189,6 @@ export function WeatherPage() {
 
   // All hooks must be called before any conditional return
   const lightning = useLightning(courseLocation?.lat, courseLocation?.lon);
-
-  const todayRain = daily[0]?.rain ?? 0;
-  const isFrost = !!current && (current.temp <= 40 || (current.soilTemp !== null && current.soilTemp <= 36));
 
   if (loading) return (
     <div className="flex items-center justify-center h-96">
@@ -340,7 +266,7 @@ export function WeatherPage() {
       </div>
 
       {/* Alert strip — real NWS + Open-Meteo data */}
-      {(isFrost || todayRain >= 60 || lightning.hasActiveWarning || lightning.hasActiveWatch) && (
+      {(lightning.hasActiveWarning || lightning.hasActiveWatch) && (
         <div className="flex flex-wrap gap-2 mb-4">
           {lightning.hasActiveWarning && lightning.alerts.slice(0, 1).map(a => (
             <div key={a.id} className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm border font-medium"
@@ -354,16 +280,6 @@ export function WeatherPage() {
               <AlertTriangle size={14} /> <strong>{a.event}</strong> — {a.senderName}
             </div>
           ))}
-          {isFrost && (
-            <div className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm border" style={{ background: "#60a5fa12", borderColor: "#60a5fa30", color: "#2563eb" }}>
-              <Snowflake size={14} /> <strong>Frost risk</strong> — Air {current.temp}°F{current.soilTemp !== null ? `, Soil ${current.soilTemp}°F` : ""}
-            </div>
-          )}
-          {todayRain >= 60 && (
-            <div className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm border" style={{ background: "#2980b912", borderColor: "#2980b930", color: "#2980b9" }}>
-              <CloudRain size={14} /> <strong>Rain likely</strong> — {todayRain}% chance today
-            </div>
-          )}
         </div>
       )}
 
@@ -410,11 +326,11 @@ export function WeatherPage() {
         )}
       </div>
 
-      {/* Lightning + Frost + Rain */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <LightningTracker lat={courseLocation?.lat} lon={courseLocation?.lon} />
-        <FrostDelayCard airTemp={current.temp} soilTempOverride={current.soilTemp} windMph={current.windSpeed} cloudCover={current.cloudCover} />
-        <RainDelayCard rainChance={todayRain} />
+        <div className="lg:col-span-2">
+          <DelayOutlook />
+        </div>
       </div>
     </div>
   );
