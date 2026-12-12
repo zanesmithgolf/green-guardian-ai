@@ -1,10 +1,28 @@
-import React, { useState } from "react";
-import { FileText, Download, Mail, Check, Printer, ChevronDown, ChevronUp } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { FileText, Download, Mail, Check, Printer } from "lucide-react";
+import { toast } from "sonner";
 import { useApp } from "../App";
+import { addDays, formatLongDate, isoDate, startOfWeek } from "../utils/dates";
+import { downloadTextPdf } from "../utils/simplePdf";
+
+function rangeFor(type: "weekly" | "monthly"): { start: string; end: string } {
+  const now = new Date();
+  if (type === "monthly") {
+    const start = new Date(now.getFullYear(), now.getMonth(), 1, 12);
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 12);
+    return { start: isoDate(start), end: isoDate(end) };
+  }
+  const start = startOfWeek(0, now);
+  return { start: isoDate(start), end: isoDate(addDays(start, 6)) };
+}
+
+function inRange(iso: string, start: string, end: string): boolean {
+  return iso >= start && iso <= end;
+}
 
 export function ReportsPage() {
-  const { tasks, notices, staff, prescriptions, budgetEntries, annualBudget, accountName, accountCourse } = useApp();
-  const [emailTo, setEmailTo] = useState("gm@pineridgegolf.com");
+  const { tasks, notices, staff, prescriptions, budgetEntries, annualBudget, accountName, accountCourse, accountEmail, weather } = useApp();
+  const [emailTo, setEmailTo] = useState(accountEmail || "");
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
   const [sections, setSections] = useState({
@@ -15,8 +33,9 @@ export function ReportsPage() {
     budget: true,
     staffing: false,
   });
-  const [dateRange, setDateRange] = useState({ start: "2026-06-16", end: "2026-06-30" });
+  const [dateRange, setDateRange] = useState(rangeFor("weekly"));
   const [reportType, setReportType] = useState<"weekly" | "monthly" | "custom">("weekly");
+  const generatedLabel = formatLongDate();
 
   const toggleSection = (key: keyof typeof sections) =>
     setSections(s => ({ ...s, [key]: !s[key] }));
@@ -26,10 +45,96 @@ export function ReportsPage() {
     setTimeout(() => { setSending(false); setSent(true); setTimeout(() => setSent(false), 3000); }, 1200);
   };
 
-  const completedTasks = tasks.filter(t => t.status === "completed");
-  const pendingTasks = tasks.filter(t => t.status === "pending");
-  const spent = budgetEntries.reduce((s, e) => s + e.amount, 0);
+  const rangedTasks = tasks.filter(t => inRange(t.date, dateRange.start, dateRange.end));
+  const rangedPrescriptions = prescriptions.filter(p => inRange(p.createdAt, dateRange.start, dateRange.end));
+  const rangedBudget = budgetEntries.filter(e => inRange(e.date, dateRange.start, dateRange.end));
+  const completedTasks = rangedTasks.filter(t => t.status === "completed");
+  const pendingTasks = rangedTasks.filter(t => t.status === "pending");
+  const spent = rangedBudget.reduce((s, e) => s + e.amount, 0);
   const activeNotices = notices.filter(n => n.active);
+  const courseLabel = accountCourse || "Your Course";
+  const author = accountName || "Superintendent";
+  const periodLabel = `${new Date(dateRange.start + "T12:00:00").toLocaleDateString("en-US", { month: "long", day: "numeric" })} – ${new Date(dateRange.end + "T12:00:00").toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}`;
+  const temp = weather.current?.temp;
+  const summaryText = `${completedTasks.length} task${completedTasks.length === 1 ? "" : "s"} completed and ${pendingTasks.length} still open between ${periodLabel}. ${activeNotices.length} course notice${activeNotices.length === 1 ? " is" : "s are"} active. ${rangedPrescriptions.filter(p => p.status === "active").length} prescription${rangedPrescriptions.filter(p => p.status === "active").length === 1 ? "" : "s"} logged in this period.${temp != null ? ` Live air temperature is ${temp}°F.` : ""}`;
+
+  const reportLines = useMemo(() => {
+    const lines = [
+      "Green Guardian AI",
+      "Maintenance Report",
+      courseLabel,
+      periodLabel,
+      `Prepared by ${author}`,
+      `Generated: ${generatedLabel}`,
+      "",
+    ];
+    if (sections.overview) {
+      lines.push("EXECUTIVE SUMMARY", summaryText, "");
+      lines.push(`Tasks completed: ${completedTasks.length}`, `Tasks pending: ${pendingTasks.length}`, `Active notices: ${activeNotices.length}`, "");
+    }
+    if (sections.tasks) {
+      lines.push("COMPLETED & UPCOMING WORK");
+      if (rangedTasks.length === 0) lines.push("No tasks in this date range.");
+      rangedTasks.slice(0, 40).forEach(t => lines.push(`- [${t.status}] ${t.title} (${t.area}, ${t.date})`));
+      lines.push("");
+    }
+    if (sections.notices) {
+      lines.push("ACTIVE COURSE NOTICES");
+      if (activeNotices.length === 0) lines.push("No active notices.");
+      activeNotices.forEach(n => lines.push(`- ${n.text}`));
+      lines.push("");
+    }
+    if (sections.chemicals) {
+      lines.push("CHEMICAL APPLICATIONS");
+      if (rangedPrescriptions.length === 0) lines.push("No chemical applications this period.");
+      rangedPrescriptions.forEach(p => lines.push(`- ${p.problem}: ${p.product} @ ${p.rate} (${p.createdAt})`));
+      lines.push("");
+    }
+    if (sections.budget) {
+      lines.push("BUDGET SUMMARY");
+      lines.push(`Annual budget: $${annualBudget.toLocaleString()}`);
+      lines.push(`Spent in period: $${spent.toLocaleString()}`);
+      lines.push(`Remaining: $${(annualBudget - spent).toLocaleString()}`);
+      lines.push("");
+    }
+    if (sections.staffing) {
+      lines.push("STAFF SUMMARY");
+      if (staff.length === 0) lines.push("No staff on the roster.");
+      staff.forEach(s => lines.push(`- ${s.name} — ${s.role}`));
+      lines.push("");
+    }
+    lines.push(`Report prepared by ${author} — ${courseLabel}`);
+    lines.push(`Generated by Green Guardian AI on ${generatedLabel}`);
+    return lines;
+  }, [sections, summaryText, courseLabel, periodLabel, author, generatedLabel, completedTasks.length, pendingTasks.length, activeNotices, rangedTasks, rangedPrescriptions, annualBudget, spent, staff]);
+
+  const downloadPdf = () => {
+    const slug = courseLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "course";
+    downloadTextPdf(`${slug}-maintenance-report.pdf`, reportLines);
+    toast.success("Report downloaded", { description: "Check your downloads folder for the PDF." });
+  };
+
+  const printReport = () => {
+    const iframe = document.createElement("iframe");
+    iframe.setAttribute("title", "Print maintenance report");
+    iframe.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+    document.body.appendChild(iframe);
+    const doc = iframe.contentDocument ?? iframe.contentWindow?.document;
+    if (!doc) {
+      iframe.remove();
+      toast.error("Could not open the print view. Use Download PDF instead.");
+      return;
+    }
+    const body = reportLines.map(line => `<p style="margin:0 0 6px;font:14px/1.45 Georgia,serif">${line.replace(/&/g, "&amp;").replace(/</g, "&lt;") || "&nbsp;"}</p>`).join("");
+    doc.open();
+    doc.write(`<!doctype html><html><head><title>Maintenance Report</title></head><body style="margin:40px;color:#111">${body}</body></html>`);
+    doc.close();
+    window.setTimeout(() => {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+      window.setTimeout(() => iframe.remove(), 1500);
+    }, 200);
+  };
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6 pb-24 lg:pb-6">
@@ -52,7 +157,7 @@ export function ReportsPage() {
                 <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Report Type</label>
                 <div className="flex gap-1 mt-1">
                   {(["weekly", "monthly", "custom"] as const).map(t => (
-                    <button key={t} onClick={() => setReportType(t)}
+                    <button key={t} onClick={() => { setReportType(t); if (t !== "custom") setDateRange(rangeFor(t)); }}
                       className={`flex-1 py-1.5 rounded-lg text-xs font-medium capitalize border transition-all ${reportType === t ? "text-primary-foreground border-transparent" : "border-border text-muted-foreground"}`}
                       style={reportType === t ? { background: "var(--primary)" } : {}}>
                       {t}
@@ -97,7 +202,7 @@ export function ReportsPage() {
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Email To</label>
-                <input value={emailTo} onChange={e => setEmailTo(e.target.value)}
+                <input value={emailTo} onChange={e => setEmailTo(e.target.value)} placeholder="name@yourcourse.com"
                   className="w-full mt-1 px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none" />
               </div>
               <button onClick={sendReport} disabled={sending}
@@ -105,10 +210,10 @@ export function ReportsPage() {
                 style={{ background: sent ? "#16a34a" : "var(--primary)" }}>
                 {sent ? <><Check size={14} /> Sent!</> : sending ? "Sending..." : <><Mail size={14} /> Email Report</>}
               </button>
-              <button className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium border border-border hover:bg-muted transition-colors">
+              <button type="button" onClick={downloadPdf} className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium border border-border hover:bg-muted transition-colors">
                 <Download size={14} /> Download PDF
               </button>
-              <button className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium border border-border hover:bg-muted transition-colors">
+              <button type="button" onClick={printReport} className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium border border-border hover:bg-muted transition-colors">
                 <Printer size={14} /> Print
               </button>
             </div>
@@ -131,7 +236,7 @@ export function ReportsPage() {
                 <div className="text-right">
                   <div className="text-sm font-medium text-white">{accountName ?? "Superintendent"}</div>
                   <div className="text-xs" style={{ color: "rgba(255,255,255,0.6)" }}>Head Superintendent</div>
-                  <div className="text-xs mt-1" style={{ color: "rgba(255,255,255,0.6)" }}>Generated: June 23, 2026</div>
+                  <div className="text-xs mt-1" style={{ color: "rgba(255,255,255,0.6)" }}>Generated: {generatedLabel}</div>
                 </div>
               </div>
             </div>
@@ -155,9 +260,7 @@ export function ReportsPage() {
                       </div>
                     ))}
                   </div>
-                  <p className="text-sm text-muted-foreground mt-3 leading-relaxed">
-                    Course conditions are satisfactory. Greens are rolling at Stimpmeter 10–10.5. Dollar Spot pressure is elevated — fungicide application scheduled this week. Bermuda fairways showing good growth and are being managed on schedule. Weather has been mostly cooperative with some rain delays mid-week.
-                  </p>
+                  <p className="text-sm text-muted-foreground mt-3 leading-relaxed">{summaryText}</p>
                 </div>
               )}
 
@@ -166,7 +269,8 @@ export function ReportsPage() {
                 <div className="border-t border-border pt-5">
                   <h3 className="font-bold text-sm uppercase tracking-wide text-muted-foreground mb-3">Completed & Upcoming Work</h3>
                   <div className="space-y-1">
-                    {tasks.slice(0, 6).map(t => (
+                    {rangedTasks.length === 0 && <p className="text-sm text-muted-foreground">No tasks in this date range.</p>}
+                    {rangedTasks.slice(0, 8).map(t => (
                       <div key={t.id} className="flex items-center gap-2 py-1.5 text-sm border-b border-border last:border-0">
                         <div className={`w-2 h-2 rounded-full flex-shrink-0 ${t.status === "completed" ? "bg-green-500" : t.status === "in-progress" ? "bg-amber-500" : "bg-border"}`} />
                         <span className={`flex-1 ${t.status === "completed" ? "line-through text-muted-foreground" : ""}`}>{t.title}</span>
@@ -199,7 +303,7 @@ export function ReportsPage() {
                 <div className="border-t border-border pt-5">
                   <h3 className="font-bold text-sm uppercase tracking-wide text-muted-foreground mb-3">Chemical Applications</h3>
                   <div className="space-y-2">
-                    {prescriptions.map(p => (
+                    {rangedPrescriptions.map(p => (
                       <div key={p.id} className="flex items-start gap-2 text-sm py-1.5 border-b border-border last:border-0">
                         <div className="flex-1">
                           <div className="font-medium">{p.problem}</div>
@@ -208,7 +312,7 @@ export function ReportsPage() {
                         <div className="text-right text-xs text-muted-foreground">{p.createdAt}</div>
                       </div>
                     ))}
-                    {prescriptions.length === 0 && <p className="text-sm text-muted-foreground">No chemical applications this period.</p>}
+                    {rangedPrescriptions.length === 0 && <p className="text-sm text-muted-foreground">No chemical applications this period.</p>}
                   </div>
                 </div>
               )}
@@ -232,9 +336,9 @@ export function ReportsPage() {
                     </div>
                   </div>
                   <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--muted)" }}>
-                    <div className="h-full rounded-full" style={{ width: `${Math.round((spent / annualBudget) * 100)}%`, background: "var(--primary)" }} />
+                    <div className="h-full rounded-full" style={{ width: `${annualBudget > 0 ? Math.min(100, Math.round((spent / annualBudget) * 100)) : 0}%`, background: "var(--primary)" }} />
                   </div>
-                  <p className="text-xs text-muted-foreground mt-1">{Math.round((spent / annualBudget) * 100)}% of annual budget used</p>
+                  <p className="text-xs text-muted-foreground mt-1">{annualBudget > 0 ? Math.round((spent / annualBudget) * 100) : 0}% of annual budget used</p>
                 </div>
               )}
 
@@ -256,7 +360,7 @@ export function ReportsPage() {
 
               <div className="border-t border-border pt-4 text-xs text-muted-foreground">
                 <p>Report prepared by {accountName ?? 'Superintendent'} — {accountCourse ?? 'Golf Course'}</p>
-                <p>Generated by TurfPro on June 23, 2026</p>
+                <p>Generated by Green Guardian AI on {generatedLabel}</p>
               </div>
             </div>
           </div>

@@ -4,7 +4,7 @@ import { useWeather, WeatherDataWithRefresh } from "./hooks/useWeather";
 import {
   LayoutDashboard, CalendarDays, CloudSun, Sparkles, FlaskConical,
   Users, FileText, Settings, X, Menu,
-  ClipboardList, Play, BookOpen, Plus, Gauge, Droplets, StickyNote,
+  ClipboardList, Play, BookOpen, Plus, Gauge, Droplets, StickyNote, LogOut,
 } from "lucide-react";
 import { DashboardPage } from "./pages/DashboardPage";
 import { CalendarPage } from "./pages/CalendarPage";
@@ -23,6 +23,7 @@ import { StaffDailyView } from "./pages/StaffDailyView";
 import { WalkthroughTour, TourHelpButton } from "./components/WalkthroughTour";
 import { OnboardingWizard } from "./components/OnboardingWizard";
 import { Toaster, toast } from "sonner";
+import { demoDate } from "./utils/dates";
 
 type AppView = "landing" | "login" | "signup" | "app" | "demo";
 
@@ -182,6 +183,7 @@ interface AppContextType {
   setMoistureLogs: React.Dispatch<React.SetStateAction<MoistureLog[]>>;
   accountName: string;
   accountCourse: string;
+  accountEmail: string;
   courseLocation: CourseLocation;
   setCourseLocation: React.Dispatch<React.SetStateAction<CourseLocation>>;
   navigateTo: (page: Page) => void;
@@ -194,7 +196,15 @@ export const useApp = () => useContext(AppContext);
 
 // ── Seed data ─────────────────────────────────────────────────────────────────
 
-const INITIAL_TASKS: Task[] = [
+function withDemoDates<T extends { date?: string; createdAt?: string }>(rows: T[]): T[] {
+  return rows.map(row => ({
+    ...row,
+    ...(row.date ? { date: demoDate(row.date) } : {}),
+    ...(row.createdAt ? { createdAt: demoDate(row.createdAt) } : {}),
+  }));
+}
+
+const INITIAL_TASKS: Task[] = withDemoDates([
   { id: "t1", title: "Mow greens — 7/32\"", date: "2026-06-23", type: "daily", area: "greens", assignedTo: ["John Mercer"], status: "completed", notes: "", priority: "high", recurrence: "daily", maintenanceType: "mowing" },
   { id: "t2", title: "Roll greens", date: "2026-06-23", type: "daily", area: "greens", assignedTo: ["John Mercer"], status: "in-progress", notes: "", priority: "high", recurrence: "every-other" as any },
   { id: "t3", title: "Apply pre-emergent — Fairways 1-9", date: "2026-06-23", type: "seasonal", area: "fairways", assignedTo: ["Sarah Hobbs"], status: "pending", notes: "Use Dimension 0.15G at 2.3 lb/1000 sqft", priority: "high" },
@@ -205,7 +215,7 @@ const INITIAL_TASKS: Task[] = [
   { id: "t8", title: "Aerify greens — all 18", date: "2026-07-02", type: "seasonal", area: "greens", assignedTo: ["John Mercer", "Sarah Hobbs", "Danny Reyes"], status: "pending", notes: "Core aerification — 1/2\" tines, 2\" spacing", priority: "high" },
   { id: "t9", title: "Apply fungicide — Greens", date: "2026-06-28", type: "chemical", area: "greens", assignedTo: ["Sarah Hobbs"], status: "pending", notes: "Heritage TL at 0.6 fl oz/1000 sqft", priority: "high" },
   { id: "t10", title: "Mow rough — full course", date: "2026-06-24", type: "weekly", area: "rough", assignedTo: ["Danny Reyes", "Hal Gray"], status: "pending", notes: "Cut to 3.5\"", priority: "low", recurrence: "weekly" },
-];
+]);
 
 const INITIAL_NOTICES: Notice[] = [
   { id: "n1", text: "Cart path only — effective today through Friday due to rain", type: "cart", active: true },
@@ -221,7 +231,7 @@ const INITIAL_STAFF: StaffMember[] = [
   { id: "s5", name: "Chris Webb", role: "Irrigation Tech", email: "chris@chateauelan.com", access: "staff", color: "#c0392b" },
 ];
 
-const INITIAL_PRESCRIPTIONS: Prescription[] = [
+const INITIAL_PRESCRIPTIONS: Prescription[] = withDemoDates([
   {
     id: "p1", problem: "Dollar Spot — Greens", area: "greens", product: "Heritage TL",
     rate: "0.6 fl oz / 1,000 sqft", timing: "Every 14 days, apply in AM before dew dries",
@@ -236,9 +246,9 @@ const INITIAL_PRESCRIPTIONS: Prescription[] = [
     createdAt: "2026-06-18", status: "active", intervalDays: 60,
     reasoning: "Spring emergence timing aligns with current Bermuda growth stage on Fairways 1–9. Acelepryn SC provides residual control without bee toxicity concerns.",
   },
-];
+]);
 
-const INITIAL_BUDGET_ENTRIES: BudgetEntry[] = [
+const INITIAL_BUDGET_ENTRIES: BudgetEntry[] = withDemoDates([
   { id: "b1", category: "Chemicals", description: "Heritage TL fungicide — 1 gal", amount: 485, date: "2026-06-20" },
   { id: "b2", category: "Fertilizer", description: "Lebanon 30-0-4 — 50 bags", amount: 1240, date: "2026-06-15" },
   { id: "b3", category: "Equipment", description: "Triplex greens mower blade set", amount: 890, date: "2026-06-10" },
@@ -247,7 +257,7 @@ const INITIAL_BUDGET_ENTRIES: BudgetEntry[] = [
   { id: "b6", category: "Labor", description: "Overtime — tournament prep week", amount: 3200, date: "2026-05-20" },
   { id: "b7", category: "Sand & Topdressing", description: "USGA spec sand — 10 tons", amount: 1100, date: "2026-05-15" },
   { id: "b8", category: "Chemicals", description: "Dimension 0.15G pre-emergent — 4 bags", amount: 560, date: "2026-05-10" },
-];
+]);
 
 const INITIAL_GRASS_CONFIG: GrassConfig[] = [
   { area: "Greens", grassType: "Pencross Bent Grass", notes: "Stimpmeter target: 10–11" },
@@ -258,7 +268,7 @@ const INITIAL_GRASS_CONFIG: GrassConfig[] = [
   { area: "Surrounds", grassType: "Pencross Bent Grass", notes: "Match greens program" },
 ];
 
-const INITIAL_SMART_NOTES: SmartNote[] = [
+const INITIAL_SMART_NOTES: SmartNote[] = withDemoDates([
   {
     id: "sn1", date: "2026-06-20", category: "disease", area: "greens", influencesRecs: true,
     tags: ["dollar spot", "fungicide", "greens"],
@@ -284,22 +294,22 @@ const INITIAL_SMART_NOTES: SmartNote[] = [
     tags: ["fungicide", "Heritage TL", "greens", "dollar spot"],
     content: "Applied Heritage TL to all greens at 0.6 fl oz/1000 sqft this morning. Good conditions — light dew, low wind. Minimal stress noted. Monitoring for phytotoxicity over next 48h.",
   },
-];
+]);
 
-const INITIAL_SPEED_LOGS: GreenSpeedLog[] = [
+const INITIAL_SPEED_LOGS: GreenSpeedLog[] = withDemoDates([
   { id: "gs1", date: "2026-06-22", value: 10.2, area: "All Greens", notes: "Morning read, light dew", direction: "am" },
   { id: "gs2", date: "2026-06-19", value: 9.8, area: "All Greens", notes: "After light rain — slower", direction: "pm" },
   { id: "gs3", date: "2026-06-15", value: 10.5, area: "All Greens", notes: "Post tournament — excellent conditions", direction: "am" },
   { id: "gs4", date: "2026-06-10", value: 9.5, area: "All Greens", notes: "Before aerification window", direction: "am" },
   { id: "gs5", date: "2026-06-05", value: 9.9, area: "All Greens", notes: "Routine check", direction: "am" },
-];
+]);
 
-const INITIAL_MOISTURE_LOGS: MoistureLog[] = [
+const INITIAL_MOISTURE_LOGS: MoistureLog[] = withDemoDates([
   { id: "ml1", date: "2026-06-22", value: 28, area: "Greens", method: "TDR", notes: "Slightly dry on back 9 greens — hand-watered 15, 16" },
   { id: "ml2", date: "2026-06-20", value: 35, area: "Fairways", method: "TDR", notes: "Good moisture after last rain event" },
   { id: "ml3", date: "2026-06-18", value: 24, area: "Greens", method: "TDR", notes: "Dry — hand-watered 12, 15, 17 spots" },
   { id: "ml4", date: "2026-06-15", value: 38, area: "Rough", method: "visual", notes: "Saturated after 1.2\" rain — cart path only called" },
-];
+]);
 
 const EMPTY_TASKS: Task[] = [];
 const EMPTY_NOTICES: Notice[] = [];
@@ -381,7 +391,7 @@ export default function App() {
           account={activeAccount.account}
           isNewUser={activeAccount.isNew}
           startPage="calendar"
-          onGoToLanding={() => { setView("landing"); window.scrollTo(0, 0); }}
+          onGoToLanding={() => { setActiveAccount(null); setView("landing"); window.scrollTo(0, 0); }}
           staffOnly
         />
       );
@@ -392,7 +402,7 @@ export default function App() {
         account={activeAccount.account}
         isNewUser={activeAccount.isNew}
         startPage="dashboard"
-        onGoToLanding={() => { setView("landing"); window.scrollTo(0, 0); }}
+        onGoToLanding={() => { setActiveAccount(null); setView("landing"); window.scrollTo(0, 0); }}
       />
     );
   }
@@ -480,6 +490,7 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
     moistureLogs, setMoistureLogs,
     accountName: account.name,
     accountCourse: account.course,
+    accountEmail: account.email ?? "",
     courseLocation, setCourseLocation,
     navigateTo, goToLanding, weather,
   };
@@ -571,6 +582,11 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
                 <div className="text-xs opacity-50">{account.role}</div>
               </div>
             </div>
+            <button type="button" onClick={goToLanding}
+              className="mt-3 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold transition-colors hover:bg-white/10"
+              style={{ color: "var(--sidebar-foreground)", border: "1px solid var(--sidebar-border)" }}>
+              <LogOut size={14} /> Log out
+            </button>
           </div>
         </aside>
 
@@ -582,7 +598,12 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
           <button onClick={goToLanding} className="font-bold text-sm hover:opacity-70 transition-opacity" style={{ fontFamily: "'Libre Baskerville', serif" }}>
             Green Guardian AI
           </button>
-          <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-primary-foreground" style={{ background: "var(--primary)" }}>{initials}</div>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={goToLanding} className="text-xs font-semibold text-muted-foreground hover:text-foreground" aria-label="Log out">
+              Log out
+            </button>
+            <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-primary-foreground" style={{ background: "var(--primary)" }}>{initials}</div>
+          </div>
         </header>
 
         <main className="lg:pl-60 pt-14 lg:pt-0 min-h-screen">

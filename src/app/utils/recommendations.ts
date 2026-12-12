@@ -37,12 +37,21 @@ function isFescue(g: string)    { return g.toLowerCase().includes("fescue"); }
 function isRye(g: string)       { return g.toLowerCase().includes("rye"); }
 function isPoa(g: string)       { return g.toLowerCase().includes("poa"); }
 
+/** Returned by daysSinceTask when no matching completed task exists. */
+const NEVER_RECORDED_DAYS = 9999;
+
 function daysSinceTask(tasks: Task[], keywords: string[], area?: string): number {
   const match = tasks
     .filter(t => t.status === "completed" && (!area || t.area === area))
     .filter(t => keywords.some(kw => t.title.toLowerCase().includes(kw)))
     .sort((a, b) => b.date.localeCompare(a.date))[0];
-  return match ? daysSince(match.date) : 9999;
+  return match ? daysSince(match.date) : NEVER_RECORDED_DAYS;
+}
+
+/** "12d since verticut", or "Never recorded" for the 9999 sentinel and any similar stand-in. */
+function recorded(days: number, whenKnown: (days: number) => string): string {
+  if (!Number.isFinite(days) || days >= NEVER_RECORDED_DAYS) return "Never recorded";
+  return whenKnown(days);
 }
 
 /** Season bucket. month = 0-based. */
@@ -162,6 +171,7 @@ export function computeRecommendations(
   const dewPoint    = current?.dewPoint  ?? 50;
   const temp        = current?.temp      ?? 68;
   const soilTemp    = current?.soilTemp  ?? 62;
+  const coldSeason  = season === "winter" || temp < 50;
   const windSpeed   = current?.windSpeed ?? 8;
   const todayRain   = daily[0]?.rain ?? 0;
   const tomorrowRain = daily[1]?.rain ?? 0;
@@ -269,19 +279,20 @@ export function computeRecommendations(
   // Dollar Spot
   const dollarSpotRisk = humidity > 70 && dewPoint > 52 && temp > 60 && temp < 92;
   if (dollarSpotRisk && (isBentgrass(greens) || isBermuda(greens) || isZoysia(greens) || isPoa(greens))) {
-    const isUrgent = (humidity > 78 && dewPoint > 56) || daysSinceFungicide > 21;
-    const overdue  = daysSinceFungicide > 21;
+    const fungicideHistory = recorded(daysSinceFungicide, n => `${n}d since last fungicide`);
+    const isUrgent = (humidity > 78 && dewPoint > 56) || (daysSinceFungicide > 21 && daysSinceFungicide < NEVER_RECORDED_DAYS);
+    const overdue  = daysSinceFungicide > 21 && daysSinceFungicide < NEVER_RECORDED_DAYS;
     recs.push({
       id: "dollar-spot",
       title: "Apply Fungicide — Dollar Spot",
       urgency: isUrgent ? "urgent" : "recommended",
       area: "greens", category: "chemical",
-      reason: `Humidity ${humidity}%, dew point ${dewPoint}°F${overdue ? `, and ${daysSinceFungicide}d since last fungicide` : ""} — ideal Dollar Spot conditions for ${greens}.`,
+      reason: `Humidity ${humidity}%, dew point ${dewPoint}°F${overdue ? `, and ${fungicideHistory}` : fungicideHistory === "Never recorded" ? ", and fungicide history was never recorded" : ""} — ideal Dollar Spot conditions for ${greens}.`,
       detail: `Heritage TL at 0.6 fl oz/1,000 sqft. Apply early AM before dew dries. Add Civitas 0.5 oz/1,000 sqft to reduce resistance risk. Avoid mowing 4h after. Reapply in 14 days if conditions persist.${isHeatStressed ? " Bentgrass under heat stress has lower disease threshold — do not delay." : ""}`,
       suggestedDate: !badSprayConditions ? nextWeekday(1) : nextWeekday(2),
       basedOn: [
         `Humidity ${humidity}%`, `Dew point ${dewPoint}°F`, `Temp ${temp}°F`, greens,
-        overdue ? `${daysSinceFungicide}d since last fungicide (threshold: 21d)` : "Preventive window open",
+        overdue ? `${fungicideHistory} (threshold: 21d)` : fungicideHistory === "Never recorded" ? "Never recorded" : "Preventive window open",
         isHeatStressed ? "Bentgrass under heat stress" : "",
       ].filter(Boolean),
       taskType: "chemical", taskPriority: isUrgent ? "high" : "medium",
@@ -312,10 +323,10 @@ export function computeRecommendations(
       title: "Anthracnose Risk — Apply Daconil + Boost Nitrogen",
       urgency: "recommended",
       area: "greens", category: "chemical",
-      reason: `Heat stress + ${daysSinceFertilize}d since fertilization + ${temp}°F — Anthracnose thrives on nitrogen-deficient bentgrass in summer.`,
+      reason: `Heat stress + ${recorded(daysSinceFertilize, n => `${n}d since fertilization`)} + ${temp}°F — Anthracnose thrives on nitrogen-deficient bentgrass in summer.`,
       detail: `Apply Daconil Ultrex at 4.6 oz/1,000 sqft. Follow with light soluble nitrogen (0.1 lb N/1,000 sqft) to reduce stress. Raise mowing height by 1/32" and reduce traffic if possible.`,
       suggestedDate: nextWeekday(2),
-      basedOn: [`Soil temp ${soilTemp}°F (>78 stress threshold)`, `${daysSinceFertilize}d since fertilization`, `Temp ${temp}°F`, greens],
+      basedOn: [`Soil temp ${soilTemp}°F (>78 stress threshold)`, recorded(daysSinceFertilize, n => `${n}d since fertilization`), `Temp ${temp}°F`, greens],
       taskType: "chemical", taskPriority: "medium",
     });
   }
@@ -327,10 +338,10 @@ export function computeRecommendations(
       title: "Fairy Ring — Preventive Wetting Agent + Monitor",
       urgency: "upcoming",
       area: "greens", category: "chemical",
-      reason: `Summer conditions and ${daysSinceTopdress > 200 ? "no recent topdress" : `${daysSinceTopdress}d since topdress`} allow thatch/organic buildup — Fairy Ring risk elevated.`,
+      reason: `Summer conditions and ${recorded(daysSinceTopdress, n => `${n}d since topdress`)} allow thatch/organic buildup — Fairy Ring risk elevated.`,
       detail: `Apply wetting agent (Primer or Hydro-Wet) at labeled rate to reduce hydrophobic soil. Probe for rings and spot-treat with Tourney 50WDG at 0.55 oz/1,000 sqft if visible. Remove mushrooms before spore release.`,
       suggestedDate: nextWeekday(5),
-      basedOn: [greens, `${daysSinceTopdress > 200 ? "No topdress recorded" : daysSinceTopdress + "d since topdress"}`, `Season: ${season}`],
+      basedOn: [greens, recorded(daysSinceTopdress, n => `${n}d since topdress`), `Season: ${season}`],
       taskType: "chemical", taskPriority: "low",
     });
   }
@@ -408,18 +419,18 @@ export function computeRecommendations(
     return 60;
   })() + (cs.soilType === "clay" ? -10 : cs.soilType === "sand" ? 7 : 0);
 
-  if (daysSinceAerify > aerifyInterval && season !== "summer") {
-    const urgency = daysSinceAerify > aerifyInterval + 15 ? "urgent" : "upcoming";
+  if (daysSinceAerify > aerifyInterval && season !== "summer" && !coldSeason) {
+    const urgency = daysSinceAerify > aerifyInterval + 15 && daysSinceAerify < NEVER_RECORDED_DAYS ? "urgent" : "upcoming";
     recs.push({
       id: "aerify-greens",
       title: "Core Aerify Greens",
       urgency,
       area: "greens", category: "mechanical",
-      reason: `${daysSinceAerify > 200 ? "No aerification recorded" : `${daysSinceAerify} days since last aerification`}. ${trafficVeryHeavy ? `Very high traffic (${effectiveWeeklyLoad}+ rounds/wk).` : trafficHeavy ? `Heavy traffic (${effectiveWeeklyLoad} rounds/wk).` : "Interval exceeded."}`,
+      reason: `${recorded(daysSinceAerify, n => `${n} days since last aerification`)}. ${trafficVeryHeavy ? `Very high traffic (${effectiveWeeklyLoad}+ rounds/wk).` : trafficHeavy ? `Heavy traffic (${effectiveWeeklyLoad} rounds/wk).` : "Interval exceeded."}`,
       detail: `Core aerify all 18 greens with 1/2" hollow tines at 2" spacing. Follow with USGA-spec sand topdress and drag. Syringe for 3 days post. Recovery: 10–14 days.${season === "fall" ? " Fall timing ideal — strongest recovery window." : ""}`,
       suggestedDate: nextWeekday(threeDayRain > 60 ? 5 : 3),
       basedOn: [
-        daysSinceAerify > 200 ? "No aerify recorded" : `${daysSinceAerify}d since aerify`,
+        recorded(daysSinceAerify, n => `${n}d since aerify`),
         greens, `Play: ${cs.playVolume}`, `Season: ${season}`,
         `Soil: ${cs.soilType ?? "not set"}`, `Climate: ${cs.climateZone ?? "not set"}`,
         threeDayRain > 60 ? `Rain ${threeDayRain}% next 3d` : "Good weather window",
@@ -433,10 +444,10 @@ export function computeRecommendations(
       title: "Solid-Tine Venting — Summer Compaction Relief",
       urgency: "recommended",
       area: "greens", category: "mechanical",
-      reason: `${daysSinceAerify > 200 ? "Core aerification overdue but" : `${daysSinceAerify}d since last aerify —`} core aeration in summer heat stress causes lasting damage to bentgrass. Solid tines are the correct alternative.`,
+      reason: `${recorded(daysSinceAerify, n => `${n}d since last aerify`)}. Core aeration in summer heat stress causes lasting damage to bentgrass. Solid tines are the correct alternative.`,
       detail: `3/8\" solid tines, 2\" spacing, 3\" depth. One pass on all 18 greens. Syringe immediately after. No sand needed. Repeat every 3–4 weeks through heat season. Core aerify in fall when temps drop below 75°F.`,
       suggestedDate: nextWeekday(threeDayRain > 50 ? 3 : 1),
-      basedOn: [greens, `Soil temp ${soilTemp}°F (summer threshold)`, `${daysSinceAerify > 200 ? "No aerify recorded" : daysSinceAerify + "d since aerify"}`],
+      basedOn: [greens, `Soil temp ${soilTemp}°F (summer threshold)`, recorded(daysSinceAerify, n => `${n}d since aerify`)],
       taskType: "seasonal", taskPriority: "medium",
     });
   }
@@ -450,16 +461,16 @@ export function computeRecommendations(
     return 21;
   })();
 
-  if (daysSinceVerticut > verticutInterval && threeDayRain < 70 && !isHeatStressed) {
+  if (daysSinceVerticut > verticutInterval && threeDayRain < 70 && !isHeatStressed && !coldSeason) {
     recs.push({
       id: "verticut-greens",
       title: `Verticut Greens — ${isBermuda(greens) ? "Grain & Thatch Control" : "Lateral Growth"}`,
       urgency: daysSinceVerticut > verticutInterval + 7 ? "urgent" : "recommended",
       area: "greens", category: "mechanical",
-      reason: `${daysSinceVerticut > 200 ? "No verticut recorded" : `${daysSinceVerticut} days since last verticut`} on ${greens}. Grain is reducing ball roll and pesticide penetration.`,
+      reason: `${recorded(daysSinceVerticut, n => `${n} days since last verticut`)} on ${greens}. Grain is reducing ball roll and pesticide penetration.`,
       detail: `Verticut ${isBermuda(greens) ? '1/4"' : '1/8"'} depth. ${isBentgrass(greens) ? "N-S pass first." : "Two-directional pass."} Follow with mow at regular height. Apply 0.5 lb N/1,000 sqft after to aid recovery.`,
       suggestedDate: nextWeekday(2),
-      basedOn: [daysSinceVerticut > 200 ? "No verticut recorded" : `${daysSinceVerticut}d since verticut`, greens, `Rain next 3d: ${threeDayRain}%`],
+      basedOn: [recorded(daysSinceVerticut, n => `${n}d since verticut`), greens, `Rain next 3d: ${threeDayRain}%`],
       taskType: "seasonal", taskPriority: "medium",
     });
   }
@@ -474,23 +485,23 @@ export function computeRecommendations(
       reason: `Soil temp ${soilTemp}°F — verticutting during bentgrass heat stress causes crown damage and slow recovery. Brush grooming manages grain without tissue removal.`,
       detail: `Install grooming brushes on triplex reels. Run every-other-day grooming pass during mowing circuit. Adds 0.2–0.3 Stimp with zero recovery time. Resume verticut when soil temp drops below 78°F.`,
       suggestedDate: nextWeekday(1),
-      basedOn: [`Soil temp ${soilTemp}°F (>78 threshold)`, greens, `${daysSinceVerticut}d since last verticut`],
+      basedOn: [`Soil temp ${soilTemp}°F (>78 threshold)`, greens, recorded(daysSinceVerticut, n => `${n}d since last verticut`)],
       taskType: "daily", taskPriority: "medium",
     });
   }
 
   // Topdress greens
-  if (daysSinceTopdress > 14 && threeDayRain < 60 && !isExtremeBentStress) {
+  if (daysSinceTopdress > 14 && threeDayRain < 60 && !isExtremeBentStress && !coldSeason) {
     const urgency = daysSinceTopdress > 28 ? "recommended" : "upcoming";
     recs.push({
       id: "topdress-greens",
       title: "Topdress Greens — Routine Sand Application",
       urgency,
       area: "greens", category: "cultural",
-      reason: `${daysSinceTopdress > 200 ? "No topdress recorded" : `${daysSinceTopdress} days since last topdress`}. Surface smoothness and thatch dilution need attention.`,
+      reason: `${recorded(daysSinceTopdress, n => `${n} days since last topdress`)}. Surface smoothness and thatch dilution need attention.`,
       detail: `Apply 1/8" USGA-spec sand. Drag and brush in immediately. Roll greens next morning. Do not mow same day as topdress. Do not apply within 7 days of core aerification — it fills holes and wastes material.`,
       suggestedDate: nextWeekday(3),
-      basedOn: [daysSinceTopdress > 200 ? "No topdress recorded" : `${daysSinceTopdress}d since topdress`, greens, `Est. Stimp: ${estimatedStimp} (target ${cs.targetStimp})`],
+      basedOn: [recorded(daysSinceTopdress, n => `${n}d since topdress`), greens, `Est. Stimp: ${estimatedStimp} (target ${cs.targetStimp})`],
       taskType: "seasonal", taskPriority: "medium",
     });
   }
@@ -505,10 +516,10 @@ export function computeRecommendations(
         title: `Verticut Fairways — ${fairways1}`,
         urgency: fwVerticut > interval + 14 ? "recommended" : "upcoming",
         area: "fairways", category: "mechanical",
-        reason: `${fwVerticut > 200 ? "No fairway verticut recorded" : `${fwVerticut} days since last pass`} on ${fairways1}. Grain and thatch reducing ball lie and roll.`,
+        reason: `${recorded(fwVerticut, n => `${n} days since last pass`)} on ${fairways1}. Grain and thatch reducing ball lie and roll.`,
         detail: `Verticut 1/4" depth. N-S first pass, E-W second if thatch allows. Clip and collect after. Apply 1/2 lb N/1,000 sqft post-verticut. Increase irrigation frequency for 3 days after.`,
         suggestedDate: nextWeekday(4),
-        basedOn: [fairways1, fwVerticut > 200 ? "No record" : `${fwVerticut}d since verticut`, `Play: ${cs.playVolume}`, `Season: ${season}`],
+        basedOn: [fairways1, recorded(fwVerticut, n => `${n}d since verticut`), `Play: ${cs.playVolume}`, `Season: ${season}`],
         taskType: "seasonal", taskPriority: "medium",
       });
     }
@@ -520,15 +531,15 @@ export function computeRecommendations(
     const isOverdue = daysSinceFertilize > fertInterval + 14;
     recs.push({
       id: "fertilize-greens",
-      title: `Fertilize Greens — ${daysSinceFertilize > 200 ? "No Recent Application" : `${daysSinceFertilize}d Since Last`}`,
+      title: `Fertilize Greens — ${recorded(daysSinceFertilize, n => `${n}d Since Last`)}`,
       urgency: isOverdue ? "recommended" : "upcoming",
       area: "greens", category: "cultural",
-      reason: `${daysSinceFertilize > 200 ? "Fertilization history not recorded" : `${daysSinceFertilize} days since last fertilization`}. Light, frequent fertility supports disease resistance and recovery.${isHeatStressed ? " Keep nitrogen rate LOW during heat stress — avoid over-stimulating stressed bentgrass." : ""}`,
+      reason: `${recorded(daysSinceFertilize, n => `${n} days since last fertilization`)}. Light, frequent fertility supports disease resistance and recovery.${isHeatStressed ? " Keep nitrogen rate LOW during heat stress — avoid over-stimulating stressed bentgrass." : ""}`,
       detail: isHeatStressed
         ? `Light soluble nitrogen only — 0.1 lb N/1,000 sqft maximum. Use spray application for even distribution. Avoid granular urea which can burn heat-stressed turf. Apply in early morning.`
         : `Granular or sprayable fertilizer at 0.25–0.5 lb N/1,000 sqft. Balance with potassium for stress resistance. Apply in morning when turf is dry.`,
       suggestedDate: nextWeekday(isOverdue ? 1 : 4),
-      basedOn: [daysSinceFertilize > 200 ? "No fertilization recorded" : `${daysSinceFertilize}d since fertilize`, greens, isHeatStressed ? `Soil temp ${soilTemp}°F (heat stress)` : `Season: ${season}`],
+      basedOn: [recorded(daysSinceFertilize, n => `${n}d since fertilize`), greens, isHeatStressed ? `Soil temp ${soilTemp}°F (heat stress)` : `Season: ${season}`],
       taskType: "weekly", taskPriority: isOverdue ? "medium" : "low",
     });
   }
@@ -536,7 +547,7 @@ export function computeRecommendations(
   // ── Stimp Management ────────────────────────────────────────────────────────
 
   if (stimpDelta > 0.4) {
-    if (cs.mowingHeightGreens > 5 && !isExtremeBentStress) {
+    if (cs.mowingHeightGreens > 5 && !isExtremeBentStress && !coldSeason) {
       recs.push({
         id: "lower-mow-height",
         title: `Lower Mowing Height to ${cs.mowingHeightGreens - 1}/32" — Stimp Gap +${stimpDelta}`,
@@ -549,7 +560,7 @@ export function computeRecommendations(
         taskType: "daily", taskPriority: stimpDelta > 1.0 ? "high" : "medium",
       });
     }
-    if (cs.rollingFrequency !== "daily" && !isExtremeBentStress) {
+    if (cs.rollingFrequency !== "daily" && !isExtremeBentStress && !coldSeason) {
       recs.push({
         id: "increase-rolling",
         title: cs.rollingFrequency === "as-needed" ? "Begin Rolling Program — Daily or Every-Other-Day" : "Increase Rolling Frequency",
@@ -563,7 +574,7 @@ export function computeRecommendations(
       });
     }
     // Additional stimp booster: verticut if not heat-stressed
-    if (stimpDelta > 0.6 && !isHeatStressed && daysSinceVerticut > 10) {
+    if (stimpDelta > 0.6 && !isHeatStressed && !coldSeason && daysSinceVerticut > 10 && daysSinceVerticut < NEVER_RECORDED_DAYS) {
       recs.push({
         id: "verticut-for-stimp",
         title: `Verticut Greens for Stimp Boost (+0.3 est.)`,
@@ -572,7 +583,7 @@ export function computeRecommendations(
         reason: `Stimp gap of ${stimpDelta} — light verticut reduces grain and improves surface speed by 0.2–0.4 ft without topdress.`,
         detail: `Light verticut at 1/8\" depth, N-S pass only. Follow immediately with mow. Roll next morning to press in surface. Assess Stimp in 2 days.`,
         suggestedDate: nextWeekday(2),
-        basedOn: [`Est. Stimp: ${estimatedStimp}`, `Target: ${cs.targetStimp}`, `${daysSinceVerticut}d since verticut`],
+        basedOn: [`Est. Stimp: ${estimatedStimp}`, `Target: ${cs.targetStimp}`, recorded(daysSinceVerticut, n => `${n}d since verticut`)],
         taskType: "seasonal", taskPriority: "medium",
       });
     }
@@ -721,13 +732,29 @@ export function computeRecommendations(
         title: "Apply Wetting Agent — Hydrophobic Soil Prevention",
         urgency: "upcoming",
         area: "greens", category: "chemical",
-        reason: `${daysSinceWettingAgent > 200 ? "No wetting agent application recorded" : `${daysSinceWettingAgent}d since last application`}. Summer heat creates hydrophobic soil conditions — wetting agent maintains uniform moisture.`,
+        reason: `${recorded(daysSinceWettingAgent, n => `${n}d since last application`)}. Summer heat creates hydrophobic soil conditions — wetting agent maintains uniform moisture.`,
         detail: `Apply Primer or Hydro-Wet at labeled rate. Irrigate in with 0.15\" immediately after. Re-apply every 28 days through hot season. Spot-treat localized dry spots with a penetrant product (e.g. Dispatch) as needed.`,
         suggestedDate: nextWeekday(4),
-        basedOn: [daysSinceWettingAgent > 200 ? "No application recorded" : `${daysSinceWettingAgent}d since last wetting agent`, `Season: ${season}`, `Temp: ${temp}°F`, greens],
+        basedOn: [recorded(daysSinceWettingAgent, n => `${n}d since last wetting agent`), `Season: ${season}`, `Temp: ${temp}°F`, greens],
         taskType: "chemical", taskPriority: "low",
       });
     }
+  }
+
+  if (coldSeason) {
+    recs.unshift({
+      id: "cold-season-protocol",
+      title: temp <= 36 ? "Frost Delay — Keep Traffic Off the Turf" : "Cold-Season Protocol — Hold Growth Practices",
+      urgency: temp <= 36 ? "urgent" : "recommended",
+      area: "all",
+      category: "cultural",
+      reason: `Air temperature is ${temp}°F${current?.soilTemp != null ? ` and soil is ${soilTemp}°F` : ""}. Skip verticut, core aeration, and a summer stimp push until the turf is growing again.`,
+      detail: `Do not mow or roll while frost is on the leaf, and keep carts off frosted turf until it thaws. Hold the current mowing height instead of dropping it to chase green speed. Resume verticut, core aeration, and heavier nitrogen only after soil temperatures stay above 50°F. Hand-water only if exposed greens show winter desiccation.`,
+      suggestedDate: nextWeekday(0),
+      basedOn: [`Air temp ${temp}°F`, current?.soilTemp != null ? `Soil temp ${soilTemp}°F` : "Soil temp unavailable", `Season: ${season}`],
+      taskType: "special",
+      taskPriority: temp <= 36 ? "high" : "medium",
+    });
   }
 
   return recs;

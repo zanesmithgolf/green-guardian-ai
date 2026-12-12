@@ -377,8 +377,8 @@ function RecsSpotlight({ onEnterApp }: { onEnterApp: () => void }) {
         <div className="space-y-3 order-2 lg:order-1">
           {[
             { title: "Apply Fungicide — Dollar Spot", urgency: "urgent", reason: "Humidity 78%, dew pt 52°F, bentgrass stress. Heritage TL @ 0.6 fl oz/1,000 sqft.", color: "#dc2626" },
-            { title: "Aerify Greens — Core Aeration", urgency: "upcoming", reason: "Post-tournament traffic compaction. Optimal weather window July 2–4.", color: "#2980b9" },
-            { title: "Verticut Fairways — Grain Removal", urgency: "recommended", reason: "Grain buildup noted June 10. Pre-rain window Thu–Fri optimal.", color: "#f59e0b" },
+            { title: "Aerify Greens — Core Aeration", urgency: "upcoming", reason: "Post-event traffic compaction. Scheduled for the next calm weather window.", color: "#2980b9" },
+            { title: "Verticut Fairways — Grain Removal", urgency: "recommended", reason: "Grain buildup from recent scouting. The next dry window is the best time.", color: "#f59e0b" },
           ].map(({ title, urgency, reason, color }) => (
             <div key={title} className="bg-white rounded-2xl border p-4 shadow-sm" style={{ borderColor: color + "30" }}>
               <div className="flex items-center gap-2 mb-2">
@@ -616,8 +616,8 @@ function Footer() {
   return (
     <footer style={{ background: "#0a1f0a" }} className="text-white/60 px-5 pt-16 pb-8">
       <div className="max-w-6xl mx-auto">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-12">
-          <div className="col-span-2 md:col-span-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 mb-12 max-w-3xl">
+          <div>
             <div className="flex items-center gap-2 mb-4">
               <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: "#228B22" }}>
                 <Leaf size={16} className="text-white" />
@@ -626,18 +626,19 @@ function Footer() {
             </div>
             <p className="text-sm leading-relaxed">Intelligent turf management for golf course superintendents.</p>
           </div>
-          {[
-            { label: "Product", links: ["Features", "Pricing", "Changelog", "Roadmap"] },
-            { label: "Resources", links: ["Disease Library", "Grass Type Guide", "API Docs", "Blog"] },
-            { label: "Company", links: ["About", "Careers", "Privacy Policy", "Terms of Service"] },
-          ].map(({ label, links }) => (
-            <div key={label}>
-              <h4 className="text-white font-semibold text-sm mb-3">{label}</h4>
-              <ul className="space-y-2">
-                {links.map(l => <li key={l}><a href="#" className="text-sm hover:text-white transition-colors">{l}</a></li>)}
-              </ul>
-            </div>
-          ))}
+          <div>
+            <h4 className="text-white font-semibold text-sm mb-3">Product</h4>
+            <ul className="space-y-2">
+              {[
+                { label: "Features", href: "#features" },
+                { label: "How It Works", href: "#how-it-works" },
+                { label: "Pricing", href: "#pricing" },
+                { label: "FAQ", href: "#faq" },
+              ].map(link => (
+                <li key={link.href}><a href={link.href} className="text-sm hover:text-white transition-colors">{link.label}</a></li>
+              ))}
+            </ul>
+          </div>
         </div>
         <div className="border-t border-white/10 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
           <span>© 2026 Green Guardian AI. All rights reserved.</span>

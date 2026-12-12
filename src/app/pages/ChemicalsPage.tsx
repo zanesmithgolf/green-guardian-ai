@@ -133,13 +133,19 @@ function nextApplicationDate(createdAt: string, intervalDays: number): string {
 
 // ── Course-context reasoning ──────────────────────────────────────────────────
 
+function turfMatches(grassType: string, affected: string): boolean {
+  const type = grassType.toLowerCase();
+  const token = affected.toLowerCase().split(" ")[0];
+  if (type.includes(token)) return true;
+  const stem = token.replace(/grass$/, "");
+  return stem.length >= 3 && type.includes(stem);
+}
+
 function getCourseReasoning(disease: Disease, grassConfig: GrassConfig[], weather: ReturnType<typeof useApp>["weather"]): string {
   const current = weather.current;
-  const affectedAreas = grassConfig
-    .filter(g => disease.affectedGrass.some(ag =>
-      g.grassType.toLowerCase().includes(ag.toLowerCase().split(" ")[0])
-    ))
-    .map(g => g.area);
+  const matched = grassConfig.filter(g => disease.affectedGrass.some(ag => turfMatches(g.grassType, ag)));
+  const affectedAreas = [...new Set(matched.map(g => g.area))];
+  const grassNames = [...new Set(matched.map(g => g.grassType))];
 
   const weatherNote = current
     ? (() => {
@@ -151,7 +157,7 @@ function getCourseReasoning(disease: Disease, grassConfig: GrassConfig[], weathe
     : "";
 
   if (affectedAreas.length > 0) {
-    return `Affects ${affectedAreas.join(", ")} at your course (${grassConfig.filter(g => affectedAreas.includes(g.area)).map(g => g.grassType).join(", ")}).${weatherNote}`;
+    return `Affects ${affectedAreas.join(", ")} at your course (${grassNames.join(", ")}).${weatherNote}`;
   }
   return `Monitor for this issue on all turf areas.${weatherNote}`;
 }
@@ -498,9 +504,7 @@ export function ChemicalsPage() {
     return DISEASES.map(disease => {
       const matchingAreas = grassConfig.filter(config =>
         disease.affectedGrass.includes("All grass types") ||
-        disease.affectedGrass.some(grass =>
-          config.grassType.toLowerCase().includes(grass.toLowerCase().split(" ")[0]),
-        ),
+        disease.affectedGrass.some(grass => turfMatches(config.grassType, grass)),
       );
       const matchingNotes = smartNotes.filter(note => {
         const content = `${note.content} ${note.tags.join(" ")}`.toLowerCase();
@@ -541,7 +545,7 @@ export function ChemicalsPage() {
     if (!selectedDisease) return;
     const today = new Date().toISOString().slice(0, 10);
     const grasses = grassConfig.filter(g =>
-      selectedDisease.affectedGrass.some(ag => g.grassType.toLowerCase().includes(ag.toLowerCase().split(" ")[0]))
+      selectedDisease.affectedGrass.some(ag => turfMatches(g.grassType, ag))
     );
     const areaGrass = grassConfig.find(config => config.area.toLowerCase().includes(logArea.replace(/s$/, "")))?.grassType;
     const relatedNote = findRelatedNotes(smartNotes, `${selectedDisease.name} ${selectedDisease.product}`, logArea, 1)[0];
@@ -551,7 +555,7 @@ export function ChemicalsPage() {
       : "Live weather is unavailable; verify conditions before application.";
     const reasoning = [
       selectedDisease.whyThisProduct,
-      `Location: ${logArea}; turf: ${areaGrass ?? (grasses.length > 0 ? grasses.map(g => g.grassType).join(", ") : "not configured")}.`,
+      `Location: ${logArea}; turf: ${areaGrass ?? (grasses.length > 0 ? [...new Set(grasses.map(g => g.grassType))].join(", ") : "not configured")}.`,
       `Climate zone: ${courseSettings.climateZone ?? "not set"}; soil: ${courseSettings.soilType ?? "not set"}.`,
       climateContext,
       latestMoisture ? `Recent ${latestMoisture.area} moisture: ${latestMoisture.value}%.` : "",

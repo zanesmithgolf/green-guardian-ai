@@ -4,6 +4,7 @@ import {
   Gauge, Users2, Scissors, RotateCcw, Sparkles, MapPin, Search, Loader2
 } from "lucide-react";
 import { useApp, GrassConfig, BudgetEntry, CourseSettings } from "../App";
+import { isoDate } from "../utils/dates";
 import { computeEstimatedStimp, computeRecommendations } from "../utils/recommendations";
 import { searchGolfCourses, type CoursePick } from "../lib/golf-courses";
 
@@ -238,13 +239,13 @@ function GrassConfigPanel() {
 function BudgetPanel() {
   const { annualBudget, setAnnualBudget, budgetEntries, setBudgetEntries } = useApp();
   const [showAdd, setShowAdd] = useState(false);
-  const [newEntry, setNewEntry] = useState<Omit<BudgetEntry, "id">>({ category: "Chemicals", description: "", amount: 0, date: "2026-06-23" });
+  const [newEntry, setNewEntry] = useState<Omit<BudgetEntry, "id">>({ category: "Chemicals", description: "", amount: 0, date: isoDate() });
   const [editBudget, setEditBudget] = useState(false);
   const [budgetInput, setBudgetInput] = useState(annualBudget.toString());
 
   const total = budgetEntries.reduce((s, e) => s + e.amount, 0);
   const remaining = annualBudget - total;
-  const pct = Math.round((total / annualBudget) * 100);
+  const pct = annualBudget > 0 ? Math.round((total / annualBudget) * 100) : 0;
   const overBudget = total > annualBudget;
 
   const byCategory = BUDGET_CATEGORIES.map(cat => ({
@@ -255,7 +256,7 @@ function BudgetPanel() {
   const addEntry = () => {
     if (!newEntry.description.trim() || newEntry.amount <= 0) return;
     setBudgetEntries(prev => [...prev, { ...newEntry, id: `b${Date.now()}` }]);
-    setNewEntry({ category: "Chemicals", description: "", amount: 0, date: "2026-06-23" });
+    setNewEntry({ category: "Chemicals", description: "", amount: 0, date: isoDate() });
     setShowAdd(false);
   };
 
