@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { archiveMeanTemps, assembleForecast } from "../lib/weather-parse";
+import type { CourseSunrise, DelayHour } from "../lib/delays";
 
 export interface CurrentWeather {
   temp: number;
@@ -52,6 +53,11 @@ export interface WeatherData {
   gdd50?: number | null;
   /** Highest precipitation probability over the next 24 hours. */
   precipNext24?: number | null;
+  /** Hourly series in course-local time, for frost and rain delays. */
+  delayHours?: DelayHour[];
+  sunrises?: CourseSunrise[];
+  utcOffsetSeconds?: number | null;
+  timezone?: string | null;
   loading: boolean;
   error: string | null;
 }
@@ -93,11 +99,14 @@ export function useWeather(lat = DEFAULT_LAT, lon = DEFAULT_LON): WeatherDataWit
         "weather_code", "wind_speed_10m", "wind_direction_10m",
         "dew_point_2m", "cloud_cover", "pressure_msl", "is_day",
       ].join(","),
-      hourly: "temperature_2m,precipitation_probability,relative_humidity_2m",
+      hourly: [
+        "temperature_2m", "dew_point_2m", "relative_humidity_2m", "cloud_cover",
+        "wind_speed_10m", "precipitation", "precipitation_probability", "weather_code", "cape",
+      ].join(","),
       daily: [
         "temperature_2m_max", "temperature_2m_min", "precipitation_probability_max",
         "weather_code", "relative_humidity_2m_mean", "wind_speed_10m_max",
-        "et0_fao_evapotranspiration",
+        "et0_fao_evapotranspiration", "sunrise", "sunset",
       ].join(","),
       temperature_unit: "fahrenheit",
       wind_speed_unit: "mph",
@@ -157,6 +166,10 @@ export function useWeather(lat = DEFAULT_LAT, lon = DEFAULT_LON): WeatherDataWit
           history: parsed.history,
           gdd50: parsed.gdd50,
           precipNext24: parsed.precipNext24,
+          delayHours: parsed.delayHours,
+          sunrises: parsed.sunrises,
+          utcOffsetSeconds: parsed.utcOffsetSeconds,
+          timezone: parsed.timezone,
           loading: false,
           error: null,
         });

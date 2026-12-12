@@ -6,6 +6,7 @@
  */
 
 import { growingDegreeDaysBase50, millimetersToInches, type ForecastDay } from "./agronomy.ts";
+import type { CourseSunrise, DelayHour } from "./delays.ts";
 
 export interface ParsedCurrent {
   temp: number;
@@ -37,13 +38,23 @@ export interface ParsedForecast {
   history: ForecastDay[];
   gdd50: number | null;
   precipNext24: number | null;
+  delayHours: DelayHour[];
+  sunrises: CourseSunrise[];
+  utcOffsetSeconds: number | null;
+  timezone: string | null;
 }
 
 interface HourlyJson {
   time?: string[];
   temperature_2m?: number[];
+  dew_point_2m?: number[];
   precipitation_probability?: number[];
+  precipitation?: number[];
   relative_humidity_2m?: number[];
+  cloud_cover?: number[];
+  wind_speed_10m?: number[];
+  weather_code?: number[];
+  cape?: number[];
   soil_temperature_0cm?: number[];
   soil_temperature_6cm?: number[];
 }
@@ -54,6 +65,8 @@ interface DailyJson {
   temperature_2m_min?: number[];
   precipitation_probability_max?: number[];
   weather_code?: number[];
+  sunrise?: string[];
+  sunset?: string[];
   relative_humidity_2m_mean?: number[];
   wind_speed_10m_max?: number[];
   et0_fao_evapotranspiration?: number[];
@@ -237,7 +250,36 @@ export function assembleForecast(input: {
     history,
     gdd50: gddMeans.length > 0 ? growingDegreeDaysBase50(gddMeans) : null,
     precipNext24,
+    delayHours: buildDelayHours(input.forecast.hourly, input.soilHourly),
+    sunrises: (daily?.time ?? []).map((date, index) => ({
+      date,
+      sunrise: daily?.sunrise?.[index] ?? null,
+    })),
+    utcOffsetSeconds: input.forecast.utc_offset_seconds ?? null,
+    timezone: input.forecast.timezone ?? null,
   };
+}
+
+export function buildDelayHours(hourly: HourlyJson | undefined, soilHourly: HourlyJson | null | undefined): DelayHour[] {
+  const times = hourly?.time ?? [];
+  const soilTimes = soilHourly?.time ?? [];
+  return times.map((time, index) => {
+    const soilIndex = soilTimes.indexOf(time);
+    const precipMm = finite(hourly?.precipitation?.[index]);
+    return {
+      time: time.slice(0, 16),
+      tempF: finite(hourly?.temperature_2m?.[index]),
+      dewPointF: finite(hourly?.dew_point_2m?.[index]),
+      humidity: finite(hourly?.relative_humidity_2m?.[index]),
+      cloudCover: finite(hourly?.cloud_cover?.[index]),
+      windMph: finite(hourly?.wind_speed_10m?.[index]),
+      soilTempF: soilIndex >= 0 ? finite(soilHourly?.soil_temperature_0cm?.[soilIndex]) : null,
+      precipInches: precipMm == null ? null : millimetersToInches(precipMm),
+      precipProbability: finite(hourly?.precipitation_probability?.[index]),
+      weatherCode: finite(hourly?.weather_code?.[index]),
+      capeJkg: finite(hourly?.cape?.[index]),
+    };
+  });
 }
 
 export function archiveMeanTemps(daily: DailyJson | null | undefined): number[] {
