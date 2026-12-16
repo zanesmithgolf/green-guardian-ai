@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildPublicConfig } from "./public-config.ts";
+import { buildPublicConfig } from "./public-config.js";
 
 test("public config exposes the Supabase URL and anon key only", () => {
   const config = buildPublicConfig({

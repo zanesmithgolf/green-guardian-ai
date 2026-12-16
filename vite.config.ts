@@ -3,9 +3,9 @@ import path from 'path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { fetchNwsAlerts } from './lib/nws-alerts.ts'
-import { buildPublicConfig } from './lib/server/public-config.ts'
-import { emailRouteDeps } from './lib/server/email-route.ts'
-import { processSendEmail } from './lib/server/email-request.ts'
+import { buildPublicConfig } from './lib/server/public-config.js'
+import { emailRouteDeps } from './lib/server/email-route.js'
+import { processSendEmail } from './lib/server/email-request.js'
 
 function applyServerEnv(mode: string, root: string) {
   const env = loadEnv(mode, root, '')

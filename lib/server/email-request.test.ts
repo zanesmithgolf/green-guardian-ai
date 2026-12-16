@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { processSendEmail, textToHtml, type MailMessage, type SendEmailDeps } from "./email-request.ts";
-import { deliverWithClient, type MailClient } from "./email-transport.ts";
+import { processSendEmail, textToHtml } from "./email-request.js";
+import { deliverWithClient } from "./email-transport.js";
 
 const ENV = {
   RESEND_API_KEY: "re_test_key",

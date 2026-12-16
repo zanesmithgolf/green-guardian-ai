@@ -1,17 +1,7 @@
-import { emailRouteDeps } from "../lib/server/email-route.ts";
-import { processSendEmail } from "../lib/server/email-request.ts";
+import { emailRouteDeps } from "../lib/server/email-route.js";
+import { processSendEmail } from "../lib/server/email-request.js";
 
-interface NodeRequest {
-  method?: string;
-  headers: { authorization?: string | string[] };
-  body?: unknown;
-}
-
-interface NodeResponse {
-  status: (code: number) => { json: (body: unknown) => void };
-}
-
-export default async function handler(req: NodeRequest, res: NodeResponse) {
+export default async function handler(req, res) {
   if (req.method !== "POST") {
     res.status(405).json({ ok: false, error: "Method not allowed. Nothing was sent." });
     return;
