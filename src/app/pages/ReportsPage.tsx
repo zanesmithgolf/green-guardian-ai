@@ -1,9 +1,11 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { FileText, Download, Mail, Check, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { useApp } from "../App";
 import { addDays, formatLongDate, isoDate, startOfWeek } from "../utils/dates";
 import { downloadTextPdf } from "../utils/simplePdf";
+import { requestAppEmail } from "../lib/email-client";
+import { emailAuth } from "../lib/session";
 
 function rangeFor(type: "weekly" | "monthly"): { start: string; end: string } {
   const now = new Date();
@@ -25,6 +27,8 @@ export function ReportsPage() {
   const [emailTo, setEmailTo] = useState(accountEmail || "");
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const sendErrorRef = useRef<HTMLParagraphElement>(null);
   const [sections, setSections] = useState({
     overview: true,
     tasks: true,
@@ -40,9 +44,47 @@ export function ReportsPage() {
   const toggleSection = (key: keyof typeof sections) =>
     setSections(s => ({ ...s, [key]: !s[key] }));
 
-  const sendReport = () => {
+  useEffect(() => {
+    if (sendError) sendErrorRef.current?.scrollIntoView({ block: "center" });
+  }, [sendError]);
+
+  const sendReport = async () => {
+    if (sending) return;
+    setSendError("");
+    const to = emailTo.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+      const message = "Enter a valid email address. Nothing was sent.";
+      setSendError(message);
+      toast.error("Report was not emailed", { description: message });
+      return;
+    }
     setSending(true);
-    setTimeout(() => { setSending(false); setSent(true); setTimeout(() => setSent(false), 3000); }, 1200);
+    const auth = await emailAuth();
+    if ("error" in auth) {
+      setSending(false);
+      setSent(false);
+      setSendError(auth.error);
+      toast.error("Report was not emailed", { description: auth.error });
+      return;
+    }
+    const result = await requestAppEmail({
+      kind: "report",
+      to: [to],
+      subject: `Maintenance report — ${courseLabel}`,
+      text: reportLines.join("\n"),
+      accessToken: auth.token,
+      clientRequestId: crypto.randomUUID(),
+    });
+    setSending(false);
+    if (!result.sent) {
+      setSent(false);
+      setSendError(result.error);
+      toast.error("Report was not emailed", { description: result.error });
+      return;
+    }
+    setSent(true);
+    toast.success("Report emailed", { description: `Sent to ${to}.` });
+    setTimeout(() => setSent(false), 3000);
   };
 
   const rangedTasks = tasks.filter(t => inRange(t.date, dateRange.start, dateRange.end));
@@ -205,8 +247,11 @@ export function ReportsPage() {
                 <input value={emailTo} onChange={e => setEmailTo(e.target.value)} placeholder="name@yourcourse.com"
                   className="w-full mt-1 px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none" />
               </div>
+              {sendError && (
+                <p ref={sendErrorRef} className="text-xs leading-relaxed" style={{ color: "#dc2626" }}>{sendError}</p>
+              )}
               <button onClick={sendReport} disabled={sending}
-                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium text-primary-foreground transition-all"
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-medium text-primary-foreground transition-all disabled:opacity-70"
                 style={{ background: sent ? "#16a34a" : "var(--primary)" }}>
                 {sent ? <><Check size={14} /> Sent!</> : sending ? "Sending..." : <><Mail size={14} /> Email Report</>}
               </button>

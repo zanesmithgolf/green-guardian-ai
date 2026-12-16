@@ -1,5 +1,7 @@
-import React, { useState, useEffect, createContext, useContext } from "react";
+import React, { useState, useEffect, createContext, useContext, useRef } from "react";
 import { loadUserData, saveUserData, seedHalIfNeeded, StoredAccount, CourseLocation, DEFAULT_LOCATION, UNSET_LOCATION } from "./lib/storage";
+import { pullCloudDocuments, pushCloudDocuments, restoreCloudSession, signOutCloud } from "./lib/session";
+import { planDocumentSync, readStoredDocuments, type UserDocuments } from "./lib/user-documents";
 import { migrateGrassConfig } from "./lib/turfgrass";
 import { useWeather, WeatherDataWithRefresh } from "./hooks/useWeather";
 import {
@@ -347,8 +349,44 @@ const navItems: { id: Page; label: string; icon: React.ElementType }[] = [
 // ── Routing shell ─────────────────────────────────────────────────────────────
 
 export default function App() {
-  const [view, setView] = useState<AppView>("landing");
+  const [view, setView] = useState<AppView | "booting">("booting");
   const [activeAccount, setActiveAccount] = useState<{ account: StoredAccount; isNew: boolean } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    restoreCloudSession()
+      .then(account => {
+        if (cancelled) return;
+        if (account) {
+          setActiveAccount({ account, isNew: false });
+          setView("app");
+          return;
+        }
+        setView(current => current === "booting" ? "landing" : current);
+      })
+      .catch(() => {
+        if (!cancelled) setView(current => current === "booting" ? "landing" : current);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  const leaveApp = () => {
+    void signOutCloud().finally(() => {
+      setActiveAccount(null);
+      setView("landing");
+      window.scrollTo(0, 0);
+    });
+  };
+
+  if (view === "booting") {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-white">
+        <p className="text-sm font-semibold" style={{ fontFamily: "'Libre Baskerville', serif", color: "#228B22" }}>
+          Green Guardian AI
+        </p>
+      </div>
+    );
+  }
 
   if (view === "landing") return (
     <>
@@ -385,25 +423,14 @@ export default function App() {
 
   if (view === "app" && activeAccount) {
     const isStaff = activeAccount.account.accessLevel === "staff";
-    if (isStaff) {
-      return (
-        <AppShell
-          key={activeAccount.account.username}
-          account={activeAccount.account}
-          isNewUser={activeAccount.isNew}
-          startPage="calendar"
-          onGoToLanding={() => { setActiveAccount(null); setView("landing"); window.scrollTo(0, 0); }}
-          staffOnly
-        />
-      );
-    }
     return (
       <AppShell
         key={activeAccount.account.username}
         account={activeAccount.account}
         isNewUser={activeAccount.isNew}
-        startPage="dashboard"
-        onGoToLanding={() => { setActiveAccount(null); setView("landing"); window.scrollTo(0, 0); }}
+        startPage={isStaff ? "calendar" : "dashboard"}
+        onGoToLanding={leaveApp}
+        staffOnly={isStaff}
       />
     );
   }
@@ -412,6 +439,24 @@ export default function App() {
 }
 
 // ── App shell ─────────────────────────────────────────────────────────────────
+
+function CloudSyncNotice({ phase }: { phase: "local" | "loading" | "ready" | "error" }) {
+  if (phase === "loading") {
+    return (
+      <div className="fixed inset-0 z-[70] flex items-center justify-center bg-background/80">
+        <p className="text-sm font-medium">Loading your course data…</p>
+      </div>
+    );
+  }
+  if (phase === "error") {
+    return (
+      <div className="fixed top-14 lg:top-0 left-0 lg:left-60 right-0 z-[60] px-4 py-2 text-sm" style={{ background: "#fef2f2", color: "#991b1b" }}>
+        Cloud data did not load. You can keep working on this device. Reload the page to try the cloud connection again.
+      </div>
+    );
+  }
+  return null;
+}
 
 interface AppShellProps {
   account: StoredAccount;
@@ -438,9 +483,12 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
   });
 
   const [activePage, setActivePage] = useState<Page>(startPage);
-  const [showOnboarding, setShowOnboarding] = useState(isNewUser);
+  const [showOnboarding, setShowOnboarding] = useState(isNewUser && !account.userId);
   const [showTour, setShowTour] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const cloudUserId = account.userId ?? null;
+  const [cloudPhase, setCloudPhase] = useState<"local" | "loading" | "ready" | "error">(cloudUserId ? "loading" : "local");
+  const lastCloudError = useRef("");
 
   const [tasks, setTasks]                       = useState<Task[]>(() => loadUserData(u, "tasks", isHal ? INITIAL_TASKS : EMPTY_TASKS));
   const [notices, setNotices]                   = useState<Notice[]>(() => loadUserData(u, "notices", isHal ? INITIAL_NOTICES : EMPTY_NOTICES));
@@ -475,6 +523,77 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
   useEffect(() => { saveUserData(u, "smartNotes", smartNotes); }, [smartNotes, u]);
   useEffect(() => { saveUserData(u, "greenSpeedLogs", greenSpeedLogs); }, [greenSpeedLogs, u]);
   useEffect(() => { saveUserData(u, "moistureLogs", moistureLogs); }, [moistureLogs, u]);
+
+  useEffect(() => {
+    if (!cloudUserId) return;
+    let cancelled = false;
+    (async () => {
+      const remote = await pullCloudDocuments(cloudUserId);
+      if (cancelled) return;
+      if ("error" in remote) {
+        setCloudPhase("error");
+        toast.error("Could not load your course data from the cloud", {
+          description: `${remote.error} Changes on this device stay here until the connection succeeds.`,
+        });
+        return;
+      }
+      const local = readStoredDocuments(u, localStorage);
+      const plan = planDocumentSync(local, remote.docs);
+      applyCloudDocuments(plan.hydrate);
+      if (Object.keys(plan.upload).length > 0) {
+        const pushed = await pushCloudDocuments(cloudUserId, plan.upload);
+        if (!pushed.ok && !cancelled) {
+          toast.error("Could not copy this device's saved data to the cloud", { description: pushed.error });
+        }
+      }
+      if (!cancelled) {
+        setCloudPhase("ready");
+        if (isNewUser) setShowOnboarding(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [cloudUserId, u, isNewUser]);
+
+  useEffect(() => {
+    if (cloudPhase !== "ready" || !cloudUserId) return;
+    const docs: UserDocuments = {
+      tasks, notices, staff, prescriptions, chemicalApplications, budgetEntries,
+      grassConfig, annualBudget, courseSettings, events, weeklyRounds, courseLocation,
+      smartNotes, greenSpeedLogs, moistureLogs,
+    };
+    const timer = window.setTimeout(() => {
+      void pushCloudDocuments(cloudUserId, docs).then(result => {
+        if (!result.ok && lastCloudError.current !== result.error) {
+          lastCloudError.current = result.error;
+          toast.error("Changes were not saved to the cloud", { description: result.error });
+        }
+        if (result.ok) lastCloudError.current = "";
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [
+    cloudPhase, cloudUserId, tasks, notices, staff, prescriptions, chemicalApplications,
+    budgetEntries, grassConfig, annualBudget, courseSettings, events, weeklyRounds,
+    courseLocation, smartNotes, greenSpeedLogs, moistureLogs,
+  ]);
+
+  function applyCloudDocuments(docs: UserDocuments) {
+    if (Array.isArray(docs.tasks)) setTasks(docs.tasks as Task[]);
+    if (Array.isArray(docs.notices)) setNotices(docs.notices as Notice[]);
+    if (Array.isArray(docs.staff)) setStaff(docs.staff as StaffMember[]);
+    if (Array.isArray(docs.prescriptions)) setPrescriptions(docs.prescriptions as Prescription[]);
+    if (Array.isArray(docs.chemicalApplications)) setChemicalApplications(docs.chemicalApplications as ChemicalApplication[]);
+    if (Array.isArray(docs.budgetEntries)) setBudgetEntries(docs.budgetEntries as BudgetEntry[]);
+    if (Array.isArray(docs.grassConfig)) setGrassConfig(migrateGrassConfig(docs.grassConfig as GrassConfig[]));
+    if (typeof docs.annualBudget === "number") setAnnualBudget(docs.annualBudget);
+    if (docs.courseSettings && typeof docs.courseSettings === "object") setCourseSettings(docs.courseSettings as CourseSettings);
+    if (Array.isArray(docs.events)) setEvents(docs.events as CourseEvent[]);
+    if (typeof docs.weeklyRounds === "number") setWeeklyRounds(docs.weeklyRounds);
+    if (docs.courseLocation && typeof docs.courseLocation === "object") setCourseLocation(docs.courseLocation as CourseLocation);
+    if (Array.isArray(docs.smartNotes)) setSmartNotes(docs.smartNotes as SmartNote[]);
+    if (Array.isArray(docs.greenSpeedLogs)) setGreenSpeedLogs(docs.greenSpeedLogs as GreenSpeedLog[]);
+    if (Array.isArray(docs.moistureLogs)) setMoistureLogs(docs.moistureLogs as MoistureLog[]);
+  }
 
   const navigateTo = (page: Page) => { setActivePage(page); setSidebarOpen(false); window.scrollTo(0, 0); };
   const goToLanding = onGoToLanding;
@@ -518,6 +637,7 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
   if (staffOnly) {
     return (
       <AppContext.Provider value={ctx}>
+        <CloudSyncNotice phase={cloudPhase} />
         <Toaster position="top-right" />
         <StaffDailyView
           staffName={account.name}
@@ -531,6 +651,7 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
 
   return (
     <AppContext.Provider value={ctx}>
+      <CloudSyncNotice phase={cloudPhase} />
       <div className="min-h-screen bg-background font-sans" style={{ fontFamily: "'Inter', sans-serif" }}>
         <Toaster position="top-right" />
 

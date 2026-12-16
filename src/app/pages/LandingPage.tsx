@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { FAQS } from "../lib/faq";
 import {
   CalendarDays, CloudSun, Sparkles, FlaskConical, Users, FileText,
   ChevronDown, ChevronRight, Check, Menu, X, ArrowRight,
@@ -536,15 +537,6 @@ function Pricing({ onEnterApp }: { onEnterApp: () => void }) {
 }
 
 // ─── FAQ ─────────────────────────────────────────────────────────────────────
-const FAQS = [
-  { q: "Is my weather data actually live?", a: "Yes. Green Guardian connects to Open-Meteo's free weather API which provides real-time conditions updated every 15 minutes, plus hourly and 7-day forecasts. Soil temperature is pulled from the nearest monitoring station." },
-  { q: "Can I configure it for different grass types on different holes?", a: "Absolutely. You can set grass types per area (greens, fairways, rough, tees) and even specify different grass on front nine vs. back nine or individual holes. All recommendations and chemical prescriptions adjust accordingly." },
-  { q: "How does staff access work?", a: "The superintendent has full admin access. Staff members log in with limited access and only see their assigned tasks, schedule, and any active notices. They cannot view budget data, prescriptions, or other admin features." },
-  { q: "Do the AI recommendations replace my agronomic judgment?", a: "No — they're designed to inform it. Think of it as a second opinion that never sleeps. You review every recommendation and decide to accept, defer, or dismiss. The AI learns from what you accept and what you skip over time." },
-  { q: "Can I generate and email reports to my club general manager?", a: "Yes. The Reports page lets you build a professional maintenance report, choose which sections to include, and email it directly from the app. You can also download as PDF or print." },
-  { q: "Is there a mobile app?", a: "Green Guardian is a fully responsive web app that works on any device — phone, tablet, or desktop. It works in any browser without requiring an App Store download. A native iOS and Android app is on our roadmap for Q3 2026." },
-];
-
 function FAQ() {
   const [open, setOpen] = useState<number | null>(null);
   return (

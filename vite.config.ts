@@ -1,8 +1,18 @@
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import path from 'path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { fetchNwsAlerts } from './lib/nws-alerts.ts'
+import { buildPublicConfig } from './lib/server/public-config.ts'
+import { emailRouteDeps } from './lib/server/email-route.ts'
+import { processSendEmail } from './lib/server/email-request.ts'
+
+function applyServerEnv(mode: string, root: string) {
+  const env = loadEnv(mode, root, '')
+  for (const [key, value] of Object.entries(env)) {
+    if (process.env[key] === undefined) process.env[key] = value
+  }
+}
 
 /** Same-origin stand-in for /api/nws-alerts while `vite` is running. */
 function nwsAlertsDevProxy(): Plugin {
@@ -28,6 +38,58 @@ function nwsAlertsDevProxy(): Plugin {
   }
 }
 
+/** Same-origin /api/public-config and /api/send-email while `vite` is running. */
+function pilotApiDevProxy(): Plugin {
+  return {
+    name: 'pilot-api-dev-proxy',
+    configureServer(server) {
+      applyServerEnv(server.config.mode, server.config.root)
+      server.middlewares.use(async (req, res, next) => {
+        const pathname = req.url?.split('?')[0]
+        if (pathname !== '/api/public-config' && pathname !== '/api/send-email') return next()
+        try {
+          if (pathname === '/api/public-config') {
+            if (req.method !== 'GET') {
+              res.statusCode = 405
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify({ error: 'Method not allowed' }))
+              return
+            }
+            res.statusCode = 200
+            res.setHeader('Content-Type', 'application/json')
+            res.setHeader('Cache-Control', 'no-store')
+            res.end(JSON.stringify(buildPublicConfig(process.env)))
+            return
+          }
+          if (req.method !== 'POST') {
+            res.statusCode = 405
+            res.setHeader('Content-Type', 'application/json')
+            res.end(JSON.stringify({ ok: false, error: 'Method not allowed. Nothing was sent.' }))
+            return
+          }
+          const chunks: Buffer[] = []
+          for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+          const header = req.headers.authorization
+          const result = await processSendEmail(
+            {
+              authorization: Array.isArray(header) ? header[0] ?? null : header ?? null,
+              body: Buffer.concat(chunks).toString('utf8'),
+            },
+            emailRouteDeps(),
+          )
+          res.statusCode = result.status
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify(result.body))
+        } catch {
+          res.statusCode = 500
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ ok: false, error: 'Email was not sent because the server hit an unexpected error.' }))
+        }
+      })
+    },
+  }
+}
+
 export default defineConfig({
   plugins: [
     // The React and Tailwind plugins are both required for Make, even if
@@ -35,6 +97,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     nwsAlertsDevProxy(),
+    pilotApiDevProxy(),
   ],
   resolve: {
     alias: {

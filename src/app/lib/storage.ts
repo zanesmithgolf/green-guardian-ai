@@ -32,6 +32,8 @@ export interface StoredAccount {
   email: string;
   /** "admin" = full superintendent access; "staff" = task-only view */
   accessLevel?: "admin" | "staff";
+  /** Set when the account is signed in through Supabase Auth. */
+  userId?: string;
 }
 
 const SEED: StoredAccount[] = [
