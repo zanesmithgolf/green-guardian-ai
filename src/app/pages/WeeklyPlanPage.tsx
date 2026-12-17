@@ -673,8 +673,8 @@ export function WeeklyPlanPage() {
   const todayIso = isoDate();
   const upcoming = useMemo(() => {
     return [...events]
-      .filter(event => event.date >= todayIso)
-      .sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title))[0];
+      .filter(event => (event?.date ?? "") >= todayIso)
+      .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || (a.title ?? "").localeCompare(b.title ?? ""))[0];
   }, [events, todayIso]);
 
   const [profile, setProfile] = useState<FacilityProfile>({
@@ -717,7 +717,7 @@ export function WeeklyPlanPage() {
       weeklyRounds,
       {
         smartNotes, moistureLogs, greenSpeedLogs, staffCount: staff.length, annualBudget,
-        budgetSpent: budgetEntries.reduce((sum, entry) => sum + entry.amount, 0),
+        budgetSpent: budgetEntries.reduce((sum, entry) => sum + (typeof entry?.amount === "number" && Number.isFinite(entry.amount) ? entry.amount : 0), 0),
       },
     );
   }, [effectiveGrass, weather, courseSettings, profile.stimpNormal, tasks, events, weeklyRounds, smartNotes, moistureLogs, greenSpeedLogs, staff.length, annualBudget, budgetEntries]);

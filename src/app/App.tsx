@@ -2,6 +2,8 @@ import React, { useState, useEffect, createContext, useContext, useRef } from "r
 import { loadUserData, saveUserData, seedHalIfNeeded, StoredAccount, CourseLocation, DEFAULT_LOCATION, UNSET_LOCATION } from "./lib/storage";
 import { pullCloudDocuments, pushCloudDocuments, restoreCloudSession, signOutCloud } from "./lib/session";
 import { planDocumentSync, readStoredDocuments, type UserDocuments } from "./lib/user-documents";
+import { normalizeDocumentValue, normalizeUserDocuments } from "./lib/normalize-documents";
+import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { migrateGrassConfig } from "./lib/turfgrass";
 import { useWeather, WeatherDataWithRefresh } from "./hooks/useWeather";
 import {
@@ -490,21 +492,21 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
   const [cloudPhase, setCloudPhase] = useState<"local" | "loading" | "ready" | "error">(cloudUserId ? "loading" : "local");
   const lastCloudError = useRef("");
 
-  const [tasks, setTasks]                       = useState<Task[]>(() => loadUserData(u, "tasks", isHal ? INITIAL_TASKS : EMPTY_TASKS));
-  const [notices, setNotices]                   = useState<Notice[]>(() => loadUserData(u, "notices", isHal ? INITIAL_NOTICES : EMPTY_NOTICES));
-  const [staff, setStaff]                       = useState<StaffMember[]>(() => loadUserData(u, "staff", isHal ? INITIAL_STAFF : EMPTY_STAFF));
-  const [prescriptions, setPrescriptions]       = useState<Prescription[]>(() => loadUserData(u, "prescriptions", isHal ? INITIAL_PRESCRIPTIONS : EMPTY_PRESCRIPTIONS));
-  const [chemicalApplications, setChemicalApplications] = useState<ChemicalApplication[]>(() => loadUserData(u, "chemicalApplications", []));
-  const [budgetEntries, setBudgetEntries]       = useState<BudgetEntry[]>(() => loadUserData(u, "budgetEntries", isHal ? INITIAL_BUDGET_ENTRIES : EMPTY_BUDGET_ENTRIES));
-  const [grassConfig, setGrassConfig]           = useState<GrassConfig[]>(() => migrateGrassConfig(loadUserData(u, "grassConfig", isHal ? INITIAL_GRASS_CONFIG : EMPTY_GRASS_CONFIG)));
-  const [annualBudget, setAnnualBudget]         = useState<number>(() => loadUserData(u, "annualBudget", isHal ? 180000 : 0));
-  const [courseSettings, setCourseSettings]     = useState<CourseSettings>(() => loadUserData(u, "courseSettings", DEFAULT_CS));
-  const [events, setEvents]                     = useState<CourseEvent[]>(() => loadUserData(u, "events", []));
-  const [weeklyRounds, setWeeklyRounds]         = useState<number>(() => loadUserData(u, "weeklyRounds", 350));
-  const [courseLocation, setCourseLocation]     = useState<CourseLocation>(() => loadUserData(u, "courseLocation", isHal ? DEFAULT_LOCATION : UNSET_LOCATION));
-  const [smartNotes, setSmartNotes]             = useState<SmartNote[]>(() => loadUserData(u, "smartNotes", isHal ? INITIAL_SMART_NOTES : []));
-  const [greenSpeedLogs, setGreenSpeedLogs]     = useState<GreenSpeedLog[]>(() => loadUserData(u, "greenSpeedLogs", isHal ? INITIAL_SPEED_LOGS : []));
-  const [moistureLogs, setMoistureLogs]         = useState<MoistureLog[]>(() => loadUserData(u, "moistureLogs", isHal ? INITIAL_MOISTURE_LOGS : []));
+  const [tasks, setTasks]                       = useState<Task[]>(() => normalizeDocumentValue("tasks", loadUserData(u, "tasks", isHal ? INITIAL_TASKS : EMPTY_TASKS), isHal ? INITIAL_TASKS : EMPTY_TASKS) as Task[]);
+  const [notices, setNotices]                   = useState<Notice[]>(() => normalizeDocumentValue("notices", loadUserData(u, "notices", isHal ? INITIAL_NOTICES : EMPTY_NOTICES), isHal ? INITIAL_NOTICES : EMPTY_NOTICES) as Notice[]);
+  const [staff, setStaff]                       = useState<StaffMember[]>(() => normalizeDocumentValue("staff", loadUserData(u, "staff", isHal ? INITIAL_STAFF : EMPTY_STAFF), isHal ? INITIAL_STAFF : EMPTY_STAFF) as StaffMember[]);
+  const [prescriptions, setPrescriptions]       = useState<Prescription[]>(() => normalizeDocumentValue("prescriptions", loadUserData(u, "prescriptions", isHal ? INITIAL_PRESCRIPTIONS : EMPTY_PRESCRIPTIONS), isHal ? INITIAL_PRESCRIPTIONS : EMPTY_PRESCRIPTIONS) as Prescription[]);
+  const [chemicalApplications, setChemicalApplications] = useState<ChemicalApplication[]>(() => normalizeDocumentValue("chemicalApplications", loadUserData(u, "chemicalApplications", []), []) as ChemicalApplication[]);
+  const [budgetEntries, setBudgetEntries]       = useState<BudgetEntry[]>(() => normalizeDocumentValue("budgetEntries", loadUserData(u, "budgetEntries", isHal ? INITIAL_BUDGET_ENTRIES : EMPTY_BUDGET_ENTRIES), isHal ? INITIAL_BUDGET_ENTRIES : EMPTY_BUDGET_ENTRIES) as BudgetEntry[]);
+  const [grassConfig, setGrassConfig]           = useState<GrassConfig[]>(() => migrateGrassConfig(normalizeDocumentValue("grassConfig", loadUserData(u, "grassConfig", isHal ? INITIAL_GRASS_CONFIG : EMPTY_GRASS_CONFIG), isHal ? INITIAL_GRASS_CONFIG : EMPTY_GRASS_CONFIG) as GrassConfig[]));
+  const [annualBudget, setAnnualBudget]         = useState<number>(() => normalizeDocumentValue("annualBudget", loadUserData(u, "annualBudget", isHal ? 180000 : 0), isHal ? 180000 : 0) as number);
+  const [courseSettings, setCourseSettings]     = useState<CourseSettings>(() => normalizeDocumentValue("courseSettings", loadUserData(u, "courseSettings", DEFAULT_CS)) as CourseSettings);
+  const [events, setEvents]                     = useState<CourseEvent[]>(() => normalizeDocumentValue("events", loadUserData(u, "events", []), []) as CourseEvent[]);
+  const [weeklyRounds, setWeeklyRounds]         = useState<number>(() => normalizeDocumentValue("weeklyRounds", loadUserData(u, "weeklyRounds", 350), 350) as number);
+  const [courseLocation, setCourseLocation]     = useState<CourseLocation>(() => normalizeDocumentValue("courseLocation", loadUserData(u, "courseLocation", isHal ? DEFAULT_LOCATION : UNSET_LOCATION), isHal ? DEFAULT_LOCATION : UNSET_LOCATION) as CourseLocation);
+  const [smartNotes, setSmartNotes]             = useState<SmartNote[]>(() => normalizeDocumentValue("smartNotes", loadUserData(u, "smartNotes", isHal ? INITIAL_SMART_NOTES : []), isHal ? INITIAL_SMART_NOTES : []) as SmartNote[]);
+  const [greenSpeedLogs, setGreenSpeedLogs]     = useState<GreenSpeedLog[]>(() => normalizeDocumentValue("greenSpeedLogs", loadUserData(u, "greenSpeedLogs", isHal ? INITIAL_SPEED_LOGS : []), isHal ? INITIAL_SPEED_LOGS : []) as GreenSpeedLog[]);
+  const [moistureLogs, setMoistureLogs]         = useState<MoistureLog[]>(() => normalizeDocumentValue("moistureLogs", loadUserData(u, "moistureLogs", isHal ? INITIAL_MOISTURE_LOGS : []), isHal ? INITIAL_MOISTURE_LOGS : []) as MoistureLog[]);
 
   const weather = useWeather(courseLocation.lat, courseLocation.lon);
 
@@ -537,7 +539,7 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
         });
         return;
       }
-      const local = readStoredDocuments(u, localStorage);
+      const local = normalizeUserDocuments(readStoredDocuments(u, localStorage));
       const plan = planDocumentSync(local, remote.docs);
       applyCloudDocuments(plan.hydrate);
       if (Object.keys(plan.upload).length > 0) {
@@ -578,21 +580,22 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
   ]);
 
   function applyCloudDocuments(docs: UserDocuments) {
-    if (Array.isArray(docs.tasks)) setTasks(docs.tasks as Task[]);
-    if (Array.isArray(docs.notices)) setNotices(docs.notices as Notice[]);
-    if (Array.isArray(docs.staff)) setStaff(docs.staff as StaffMember[]);
-    if (Array.isArray(docs.prescriptions)) setPrescriptions(docs.prescriptions as Prescription[]);
-    if (Array.isArray(docs.chemicalApplications)) setChemicalApplications(docs.chemicalApplications as ChemicalApplication[]);
-    if (Array.isArray(docs.budgetEntries)) setBudgetEntries(docs.budgetEntries as BudgetEntry[]);
-    if (Array.isArray(docs.grassConfig)) setGrassConfig(migrateGrassConfig(docs.grassConfig as GrassConfig[]));
-    if (typeof docs.annualBudget === "number") setAnnualBudget(docs.annualBudget);
-    if (docs.courseSettings && typeof docs.courseSettings === "object") setCourseSettings(docs.courseSettings as CourseSettings);
-    if (Array.isArray(docs.events)) setEvents(docs.events as CourseEvent[]);
-    if (typeof docs.weeklyRounds === "number") setWeeklyRounds(docs.weeklyRounds);
-    if (docs.courseLocation && typeof docs.courseLocation === "object") setCourseLocation(docs.courseLocation as CourseLocation);
-    if (Array.isArray(docs.smartNotes)) setSmartNotes(docs.smartNotes as SmartNote[]);
-    if (Array.isArray(docs.greenSpeedLogs)) setGreenSpeedLogs(docs.greenSpeedLogs as GreenSpeedLog[]);
-    if (Array.isArray(docs.moistureLogs)) setMoistureLogs(docs.moistureLogs as MoistureLog[]);
+    const normalized = normalizeUserDocuments(docs);
+    if ("tasks" in normalized) setTasks(normalized.tasks as Task[]);
+    if ("notices" in normalized) setNotices(normalized.notices as Notice[]);
+    if ("staff" in normalized) setStaff(normalized.staff as StaffMember[]);
+    if ("prescriptions" in normalized) setPrescriptions(normalized.prescriptions as Prescription[]);
+    if ("chemicalApplications" in normalized) setChemicalApplications(normalized.chemicalApplications as ChemicalApplication[]);
+    if ("budgetEntries" in normalized) setBudgetEntries(normalized.budgetEntries as BudgetEntry[]);
+    if ("grassConfig" in normalized) setGrassConfig(migrateGrassConfig(normalized.grassConfig as GrassConfig[]));
+    if ("annualBudget" in normalized) setAnnualBudget(normalized.annualBudget as number);
+    if ("courseSettings" in normalized) setCourseSettings(normalized.courseSettings as CourseSettings);
+    if ("events" in normalized) setEvents(normalized.events as CourseEvent[]);
+    if ("weeklyRounds" in normalized) setWeeklyRounds(normalized.weeklyRounds as number);
+    if ("courseLocation" in normalized) setCourseLocation(normalized.courseLocation as CourseLocation);
+    if ("smartNotes" in normalized) setSmartNotes(normalized.smartNotes as SmartNote[]);
+    if ("greenSpeedLogs" in normalized) setGreenSpeedLogs(normalized.greenSpeedLogs as GreenSpeedLog[]);
+    if ("moistureLogs" in normalized) setMoistureLogs(normalized.moistureLogs as MoistureLog[]);
   }
 
   const navigateTo = (page: Page) => { setActivePage(page); setSidebarOpen(false); window.scrollTo(0, 0); };
@@ -639,11 +642,13 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
       <AppContext.Provider value={ctx}>
         <CloudSyncNotice phase={cloudPhase} />
         <Toaster position="top-right" />
-        <StaffDailyView
-          staffName={account.name}
-          courseName={account.course}
-          onSignOut={onGoToLanding}
-        />
+        <PageErrorBoundary resetKey="staff">
+          <StaffDailyView
+            staffName={account.name}
+            courseName={account.course}
+            onSignOut={onGoToLanding}
+          />
+        </PageErrorBoundary>
         {showOnboarding && <OnboardingWizard account={account} onComplete={() => setShowOnboarding(false)} />}
       </AppContext.Provider>
     );
@@ -729,7 +734,9 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
         </header>
 
         <main className="lg:pl-60 pt-14 lg:pt-0 min-h-screen">
-          {renderPage()}
+          <PageErrorBoundary resetKey={activePage}>
+            {renderPage()}
+          </PageErrorBoundary>
         </main>
 
         {/* Mobile bottom nav */}

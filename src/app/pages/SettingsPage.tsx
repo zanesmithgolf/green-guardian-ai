@@ -69,7 +69,7 @@ function LocationPanel() {
           style={{ background: "#f0fdf4", color: "#166534" }}>
           <Check size={14} />
           <span className="flex-1">{courseLocation.label}</span>
-          <span className="text-xs font-mono opacity-60">{courseLocation.lat.toFixed(3)}, {courseLocation.lon.toFixed(3)}</span>
+          <span className="text-xs font-mono opacity-60">{Number.isFinite(courseLocation.lat) ? courseLocation.lat.toFixed(3) : "—"}, {Number.isFinite(courseLocation.lon) ? courseLocation.lon.toFixed(3) : "—"}</span>
         </div>
       )}
 
@@ -509,8 +509,9 @@ function LiveDecisionImpactPanel() {
 function CourseProfilePanel() {
   const { courseSettings: rawCS, setCourseSettings, weather, tasks, weeklyRounds, setWeeklyRounds, navigateTo } = useApp();
   const cs: CourseSettings = rawCS ?? { targetStimp: 10.5, playVolume: "medium", mowingHeightGreens: 7, rollingFrequency: "every-other" };
-  const estimated = computeEstimatedStimp(cs, weather, tasks ?? []);
-  const delta = +(cs.targetStimp - estimated).toFixed(1);
+  const targetStimp = Number.isFinite(cs.targetStimp) ? cs.targetStimp : 10.5;
+  const estimated = computeEstimatedStimp({ ...cs, targetStimp }, weather, tasks ?? []);
+  const delta = +(targetStimp - estimated).toFixed(1);
   const gaugeColor = Math.abs(delta) < 0.3 ? "#228B22" : Math.abs(delta) < 0.8 ? "#b5870c" : "#c0392b";
 
   function set<K extends keyof CourseSettings>(k: K, v: CourseSettings[K]) {

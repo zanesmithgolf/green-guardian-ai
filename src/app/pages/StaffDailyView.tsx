@@ -45,7 +45,7 @@ export function StaffDailyView({ staffName, courseName, onSignOut }: StaffDailyV
 
   // Tasks assigned to this staff member
   const myTasks = tasks.filter(t =>
-    t.assignedTo.some(name => name.toLowerCase() === staffName.toLowerCase())
+    t.assignedTo?.some(name => (name ?? "").toLowerCase() === staffName.toLowerCase())
   );
   const todayTasks = myTasks.filter(t => t.date === todayStr);
   const weekTasks  = myTasks.filter(t => t.date >= todayStr && t.date <= addDays(todayStr, 6));

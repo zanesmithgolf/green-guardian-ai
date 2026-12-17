@@ -130,7 +130,7 @@ export function StaffPage() {
     schedule.filter(s => s.staffId === memberId);
 
   const getMemberTasks = (memberName: string) =>
-    tasks.filter(t => t.assignedTo.includes(memberName) && t.status !== "completed");
+    tasks.filter(t => (t.assignedTo ?? []).includes(memberName) && t.status !== "completed");
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6 pb-24 lg:pb-6">

@@ -67,7 +67,7 @@ const TodayRecommendedActions = () => {
   const [noteFor, setNoteFor] = useState<(typeof recommendations)[number] | null>(null);
   const [noteText, setNoteText] = useState("");
   const today = new Date().toISOString().slice(0, 10);
-  const greensGrass = grassConfig.find(config => config.area.toLowerCase() === "greens")?.grassType ?? "Greens grass not set";
+  const greensGrass = grassConfig.find(config => (config?.area ?? "").toLowerCase() === "greens")?.grassType ?? "Greens grass not set";
   const latestMoisture = moistureLogs[0];
 
   const createTask = (rec: (typeof recommendations)[number], completed = false) => {
@@ -252,7 +252,7 @@ const QuickLogs = () => {
         notes: note, direction: new Date().getHours() < 12 ? "am" : "pm",
       }, ...prev]);
       toast.success(`Green speed logged — ${reading.toFixed(1)} ft`, {
-        description: `Target ${courseSettings.targetStimp.toFixed(1)} ft · ${date}`,
+        description: `Target ${(Number.isFinite(courseSettings?.targetStimp) ? courseSettings.targetStimp : 10.5).toFixed(1)} ft · ${date}`,
       });
     } else {
       setMoistureLogs(prev => [{
@@ -497,8 +497,8 @@ const TasksCard = () => {
   const today = new Date().toISOString().slice(0, 10);
   const todayTasks = tasks.filter(t => t.date === today);
   const upcomingTasks = tasks
-    .filter(task => task.status !== "completed" && task.date > today)
-    .sort((a, b) => a.date.localeCompare(b.date))
+    .filter(task => task.status !== "completed" && (task.date ?? "") > today)
+    .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""))
     .slice(0, 4);
   const done = todayTasks.filter(t => t.status === "completed").length;
 
@@ -576,7 +576,7 @@ const AerifyAdvisor = () => {
 
   const items = [aerifyRec, verticutRec, verticutFwRec].filter(Boolean);
   if (!items.length) {
-    const greensGrass = grassConfig.find(config => config.area.toLowerCase() === "greens")?.grassType ?? "";
+    const greensGrass = grassConfig.find(config => (config?.area ?? "").toLowerCase() === "greens")?.grassType ?? "";
     const greensTurf = turfProfile(greensGrass);
     const soilTemp = weather.current?.soilTemp;
     const month = new Date().getMonth();
@@ -680,7 +680,7 @@ const StimpStatusCard = () => {
   const estimated = computeEstimatedStimp(cs, weather, tasks);
   const lastLog = greenSpeedLogs[0];
   const actual = lastLog?.value ?? null;
-  const target = cs.targetStimp;
+  const target = Number.isFinite(cs.targetStimp) ? cs.targetStimp : 10.5;
   const diff = actual != null ? actual - target : estimated - target;
   const display = actual ?? estimated;
 

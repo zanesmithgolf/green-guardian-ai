@@ -49,10 +49,15 @@ function finite(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function daysSince(dateStr: string, now: Date): number {
+function daysSince(dateStr: unknown, now: Date): number {
+  if (typeof dateStr !== "string" || !dateStr) return Number.NaN;
   const date = new Date(`${dateStr}T12:00:00`);
   if (Number.isNaN(date.getTime())) return Number.NaN;
   return Math.floor((now.getTime() - date.getTime()) / 86400000);
+}
+
+function textOf(value: unknown): string {
+  return typeof value === "string" ? value : "";
 }
 
 function nextWeekday(offsetDays: number, now: Date): string {
@@ -64,15 +69,15 @@ function nextWeekday(offsetDays: number, now: Date): string {
 function daysSinceTask(tasks: Task[], keywords: string[], now: Date, area?: string): number {
   const match = tasks
     .filter(task => task.status === "completed" && (!area || task.area === area))
-    .filter(task => keywords.some(keyword => task.title.toLowerCase().includes(keyword)))
-    .sort((a, b) => b.date.localeCompare(a.date))[0];
+    .filter(task => keywords.some(keyword => textOf(task?.title).toLowerCase().includes(keyword)))
+    .sort((a, b) => textOf(b?.date).localeCompare(textOf(a?.date)))[0];
   if (!match) return NEVER_RECORDED_DAYS;
   const age = daysSince(match.date, now);
   return Number.isFinite(age) ? age : NEVER_RECORDED_DAYS;
 }
 
-function canonicalArea(name: string): AreaTurf["area"] {
-  const value = name.toLowerCase();
+function canonicalArea(name: unknown): AreaTurf["area"] {
+  const value = textOf(name).toLowerCase();
   if (value.includes("green") || value.includes("surround") || value.includes("collar")) return "greens";
   if (value.includes("tee")) return "tees";
   if (value.includes("fairway")) return "fairways";
@@ -101,7 +106,8 @@ export function computeEstimatedStimp(
   now = new Date(),
 ): number {
   const settings = cs ?? DEFAULT_SETTINGS;
-  let stimp = 9.5 + (7 - settings.mowingHeightGreens) * 0.35;
+  const mowingHeight = finite(settings.mowingHeightGreens) ?? DEFAULT_SETTINGS.mowingHeightGreens;
+  let stimp = 9.5 + (7 - mowingHeight) * 0.35;
 
   if (settings.rollingFrequency === "daily") stimp += 1.0;
   else if (settings.rollingFrequency === "every-other") stimp += 0.5;
@@ -126,25 +132,25 @@ export function computeEstimatedStimp(
   }
   if (soil != null && soil > 70) stimp += 0.15;
 
-  const recentTopdress = tasks.find(task =>
-    task.status === "completed" &&
-    task.title.toLowerCase().includes("topdress") &&
+  const recentTopdress = (tasks ?? []).find(task =>
+    task?.status === "completed" &&
+    textOf(task?.title).toLowerCase().includes("topdress") &&
     daysSince(task.date, now) >= 0 &&
     daysSince(task.date, now) <= 7
   );
   if (recentTopdress) stimp -= 0.5;
 
-  const recentAerify = tasks.find(task =>
-    task.status === "completed" &&
-    (task.title.toLowerCase().includes("aerif") || task.title.toLowerCase().includes("core aer")) &&
+  const recentAerify = (tasks ?? []).find(task =>
+    task?.status === "completed" &&
+    (textOf(task?.title).toLowerCase().includes("aerif") || textOf(task?.title).toLowerCase().includes("core aer")) &&
     daysSince(task.date, now) >= 0 &&
     daysSince(task.date, now) <= 14
   );
   if (recentAerify) stimp -= 1.2;
 
-  const recentVerticut = tasks.find(task =>
-    task.status === "completed" &&
-    task.title.toLowerCase().includes("verticut") &&
+  const recentVerticut = (tasks ?? []).find(task =>
+    task?.status === "completed" &&
+    textOf(task?.title).toLowerCase().includes("verticut") &&
     task.area === "greens" &&
     daysSince(task.date, now) >= 0 &&
     daysSince(task.date, now) <= 5
@@ -165,21 +171,25 @@ export function computeRecommendations(
   context?: RecommendationContext,
 ): ComputedRecommendation[] {
   const recs: ComputedRecommendation[] = [];
-  if (!grassConfig || !weather || !tasks) return recs;
-  const settings = cs ?? DEFAULT_SETTINGS;
+  if (!weather || !Array.isArray(grassConfig) || !Array.isArray(tasks)) return recs;
+  const settings = {
+    ...(cs ?? DEFAULT_SETTINGS),
+    targetStimp: finite(cs?.targetStimp) ?? DEFAULT_SETTINGS.targetStimp,
+    mowingHeightGreens: finite(cs?.mowingHeightGreens) ?? DEFAULT_SETTINGS.mowingHeightGreens,
+  };
   const now = context?.now ?? new Date();
   const month = now.getMonth();
   const forecast = forecastFromWeather(weather);
 
-  const totalEventGolfers = (events ?? []).reduce((sum, event) => sum + (finite(event.golferCount) ?? 0), 0);
+  const totalEventGolfers = (events ?? []).reduce((sum, event) => sum + (finite(event?.golferCount) ?? 0), 0);
   const effectiveWeeklyLoad = (finite(weeklyRounds) ?? 350) + totalEventGolfers;
   const areas: AreaTurf[] = grassConfig
-    .filter(config => config.grassType?.trim())
-    .map(config => ({ area: canonicalArea(config.area), name: config.area, grassType: config.grassType }));
+    .filter(config => textOf(config?.grassType).trim())
+    .map(config => ({ area: canonicalArea(config?.area), name: textOf(config?.area), grassType: textOf(config?.grassType) }));
 
-  const noteTags = (context?.smartNotes ?? [])
-    .filter(note => note.influencesRecs && Number.isFinite(daysSince(note.date, now)) && daysSince(note.date, now) <= 21)
-    .flatMap(note => [note.content, ...note.tags]);
+  const noteTags = (Array.isArray(context?.smartNotes) ? context.smartNotes : [])
+    .filter(note => note?.influencesRecs && Number.isFinite(daysSince(note.date, now)) && daysSince(note.date, now) <= 21)
+    .flatMap(note => [textOf(note.content), ...(Array.isArray(note.tags) ? note.tags : [])]);
 
   const hits = buildMaintenanceRules({
     areas,
@@ -226,7 +236,7 @@ export function computeRecommendations(
       id: "logged-low-moisture",
       title: `Hand-water ${latestMoisture.area} — logged moisture ${moistureValue}%`,
       urgency: moistureValue < 18 ? "urgent" : "recommended",
-      area: latestMoisture.area.toLowerCase().includes("green") ? "greens" : "all",
+      area: textOf(latestMoisture.area).toLowerCase().includes("green") ? "greens" : "all",
       category: "irrigation",
       reason: `The latest ${latestMoisture.area} reading is ${moistureValue}%, below the 22% dry mark.`,
       detail: `Hand-water the dry spots and recheck in 30–60 minutes. ${settings.soilType === "sand" ? "Sand drains quickly, so use shorter split cycles." : "Confirm the water is soaking in before a second cycle."}`,
@@ -241,7 +251,7 @@ export function computeRecommendations(
       id: "logged-high-moisture",
       title: `Reduce irrigation — ${latestMoisture.area} logged at ${moistureValue}%`,
       urgency: "recommended",
-      area: latestMoisture.area.toLowerCase().includes("green") ? "greens" : "all",
+      area: textOf(latestMoisture.area).toLowerCase().includes("green") ? "greens" : "all",
       category: "irrigation",
       reason: `The latest moisture reading is ${moistureValue}%, above the 38% wet mark.`,
       detail: "Skip the next automatic cycle and recheck before irrigating again.",
@@ -252,29 +262,31 @@ export function computeRecommendations(
     });
   }
 
-  const recentDiseaseNote = (context?.smartNotes ?? [])
-    .find(note => note.influencesRecs && note.category === "disease" && daysSince(note.date, now) >= 0 && daysSince(note.date, now) <= 21);
+  const recentDiseaseNote = (Array.isArray(context?.smartNotes) ? context.smartNotes : [])
+    .find(note => note?.influencesRecs && note.category === "disease" && daysSince(note.date, now) >= 0 && daysSince(note.date, now) <= 21);
   if (recentDiseaseNote) {
-    const area = (["greens", "fairways", "rough", "tees"].includes(recentDiseaseNote.area)
-      ? recentDiseaseNote.area
+    const noteArea = textOf(recentDiseaseNote.area);
+    const noteText = textOf(recentDiseaseNote.content);
+    const area = (["greens", "fairways", "rough", "tees"].includes(noteArea)
+      ? noteArea
       : "all") as ComputedRecommendation["area"];
     recs.push({
       id: `note-follow-up-${recentDiseaseNote.id}`,
-      title: `Follow up on the note from ${recentDiseaseNote.area}`,
+      title: `Follow up on the note from ${noteArea || "the course"}`,
       urgency: "recommended",
       area,
       category: "chemical",
-      reason: `The ${recentDiseaseNote.date} note is still inside the 21-day window: “${recentDiseaseNote.content.slice(0, 100)}${recentDiseaseNote.content.length > 100 ? "…" : ""}”`,
+      reason: `The ${textOf(recentDiseaseNote.date) || "undated"} note is still inside the 21-day window: “${noteText.slice(0, 100)}${noteText.length > 100 ? "…" : ""}”`,
       detail: "Scout that area and match the symptoms to the disease library before choosing a product. A note raises attention. It does not by itself prove the weather model.",
       suggestedDate: nextWeekday(0, now),
-      basedOn: ["Recent smart note", recentDiseaseNote.area],
+      basedOn: ["Recent smart note", noteArea || "course"],
       taskType: "chemical",
       taskPriority: "medium",
     });
   }
 
-  const greensConfig = grassConfig.find(config => config.area.toLowerCase() === "greens")
-    ?? grassConfig.find(config => canonicalArea(config.area) === "greens");
+  const greensConfig = grassConfig.find(config => textOf(config?.area).toLowerCase() === "greens")
+    ?? grassConfig.find(config => canonicalArea(config?.area) === "greens");
   const greensType = greensConfig?.grassType ?? "";
   const greensTurf = turfProfile(greensType);
   const greensMean = meanTemp(forecast);

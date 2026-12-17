@@ -19,6 +19,18 @@ const CAT_CONFIG: Record<SmartNote["category"], { color: string; label: string; 
 
 // ── AI Insights engine ────────────────────────────────────────────────────────
 
+function noteTags(note: { tags?: string[] | null }): string[] {
+  return Array.isArray(note?.tags) ? note.tags : [];
+}
+
+function noteDate(note: { date?: string | null }): string {
+  return typeof note?.date === "string" ? note.date : "";
+}
+
+function readingText(value: unknown): string {
+  return typeof value === "number" && Number.isFinite(value) ? value.toFixed(1) : "—";
+}
+
 function deriveInsights(notes: SmartNote[], speedLogs: GreenSpeedLog[], moistureLogs: MoistureLog[], targetStimp: number): {
   id: string; title: string; detail: string; icon: string; color: string;
 }[] {
@@ -28,42 +40,42 @@ function deriveInsights(notes: SmartNote[], speedLogs: GreenSpeedLog[], moisture
   const diseaseNotes = notes.filter(n => n.category === "disease" && n.influencesRecs);
   if (diseaseNotes.length > 0) {
     const latest = diseaseNotes[0];
-    const tags = latest.tags;
+    const tags = noteTags(latest);
     if (tags.includes("dollar spot")) {
       insights.push({
         id: "ds-insight", icon: "🦠", color: "#b5870c",
         title: "Dollar Spot noted — fungicide recommended",
-        detail: `Your note from ${latest.date.slice(5)} mentions dollar spot. The recommendations page uses that note plus the Smith-Kerns model (5-day mean temperature and humidity, action level 20%). A humidity reading by itself is not the model.`,
+        detail: `Your note from ${noteDate(latest).slice(5)} mentions dollar spot. The recommendations page uses that note plus the Smith-Kerns model (5-day mean temperature and humidity, action level 20%). A humidity reading by itself is not the model.`,
       });
     }
     if (tags.includes("brown patch")) {
       insights.push({
         id: "bp-insight", icon: "🦠", color: "#8e44ad",
         title: "Brown Patch risk flagged in your notes",
-        detail: `Noted on ${latest.date.slice(5)}. Brown patch pressure on cool-season turf is judged from night lows at or above about 68°F with humidity near 90%, not from the afternoon temperature. Ease off nitrogen until the night-temperature window closes.`,
+        detail: `Noted on ${noteDate(latest).slice(5)}. Brown patch pressure on cool-season turf is judged from night lows at or above about 68°F with humidity near 90%, not from the afternoon temperature. Ease off nitrogen until the night-temperature window closes.`,
       });
     }
     if (diseaseNotes.length > 0 && !insights.find(i => i.id.includes("insight"))) {
       insights.push({
         id: "disease-general", icon: "💊", color: "#dc2626",
         title: `${diseaseNotes.length} disease observation${diseaseNotes.length > 1 ? "s" : ""} influencing recommendations`,
-        detail: `Notes logged on ${diseaseNotes.map(n => n.date.slice(5)).join(", ")} are factored into your chemical prescription timing and urgency ratings.`,
+        detail: `Notes logged on ${diseaseNotes.map(n => noteDate(n).slice(5)).join(", ")} are factored into your chemical prescription timing and urgency ratings.`,
       });
     }
   }
 
   // Verticut notes → recommendation boost
-  const verticutNotes = notes.filter(n => n.tags.includes("verticut") && n.influencesRecs);
+  const verticutNotes = notes.filter(n => noteTags(n).includes("verticut") && n.influencesRecs);
   if (verticutNotes.length > 0) {
     insights.push({
       id: "vc-insight", icon: "✂️", color: "#228B22",
       title: "Verticut overdue — flagged from your notes",
-      detail: `Your note from ${verticutNotes[0].date.slice(5)} mentions grain or verticutting. The recommendations page raises verticutting only when that grass is growing hard enough to recover. Heat stress and dormancy still block the pass.`,
+      detail: `Your note from ${noteDate(verticutNotes[0]).slice(5)} mentions grain or verticutting. The recommendations page raises verticutting only when that grass is growing hard enough to recover. Heat stress and dormancy still block the pass.`,
     });
   }
 
   // Stimp notes → green speed insight
-  const stimpNotes = notes.filter(n => n.tags.includes("stimpmeter") || n.tags.includes("green speed"));
+  const stimpNotes = notes.filter(n => noteTags(n).includes("stimpmeter") || noteTags(n).includes("green speed"));
   if (stimpNotes.length > 0 || speedLogs.length > 1) {
     const trend = speedLogs.length > 1
       ? speedLogs[0].value - speedLogs[speedLogs.length - 1].value
@@ -72,16 +84,16 @@ function deriveInsights(notes: SmartNote[], speedLogs: GreenSpeedLog[], moisture
       id: "stimp-insight", icon: "📏", color: "#1c4428",
       title: `Green speed ${trend > 0.3 ? "trending faster" : trend < -0.3 ? "trending slower" : "stable"}`,
       detail: speedLogs.length > 1
-        ? `Last ${speedLogs.length} readings: ${speedLogs.slice(0, 3).map(l => l.value.toFixed(1)).join(" → ")} ft (target: ${targetStimp} ft). ${trend > 0.3 ? "Continue current program." : trend < -0.3 ? "Consider lowering mow height or increasing rolling frequency." : "Holding steady — good."}`
+        ? `Last ${speedLogs.length} readings: ${speedLogs.slice(0, 3).map(l => readingText(l.value)).join(" → ")} ft (target: ${targetStimp} ft). ${trend > 0.3 ? "Continue current program." : trend < -0.3 ? "Consider lowering mow height or increasing rolling frequency." : "Holding steady — good."}`
         : `Your notes mention green speed targets. Log Stimpmeter readings with the ✨ button for trend tracking.`,
     });
   }
 
   // Moisture notes → irrigation insight
-  const moistureNotes = notes.filter(n => n.category === "conditions" && (n.tags.includes("moisture") || n.tags.includes("dry") || n.tags.includes("wet")));
+  const moistureNotes = notes.filter(n => n.category === "conditions" && (noteTags(n).includes("moisture") || noteTags(n).includes("dry") || noteTags(n).includes("wet")));
   if (moistureNotes.length > 0 || moistureLogs.length > 0) {
     const recentMoist = moistureLogs.slice(0, 3);
-    const avg = recentMoist.length > 0 ? recentMoist.reduce((s, l) => s + l.value, 0) / recentMoist.length : null;
+    const avg = recentMoist.length > 0 ? recentMoist.reduce((s, l) => s + (typeof l.value === "number" && Number.isFinite(l.value) ? l.value : 0), 0) / recentMoist.length : null;
     if (avg !== null) {
       insights.push({
         id: "moist-insight", icon: "💧", color: "#2980b9",
@@ -95,12 +107,12 @@ function deriveInsights(notes: SmartNote[], speedLogs: GreenSpeedLog[], moisture
   const sprayNotes = notes.filter(n => n.category === "spray" && n.influencesRecs);
   if (sprayNotes.length > 0) {
     const latest = sprayNotes[0];
-    const daysSince = Math.floor((Date.now() - new Date(latest.date + "T12:00:00").getTime()) / 86400000);
-    if (daysSince >= 12 && latest.tags.includes("fungicide")) {
+    const daysSince = Math.floor((Date.now() - new Date(`${noteDate(latest)}T12:00:00`).getTime()) / 86400000);
+    if (Number.isFinite(daysSince) && daysSince >= 12 && noteTags(latest).includes("fungicide")) {
       insights.push({
         id: "spray-insight", icon: "⏰", color: "#8e44ad",
         title: `${daysSince}d since last fungicide — reapplication window approaching`,
-        detail: `Your spray log from ${latest.date.slice(5)} noted a fungicide application. Most systemic fungicides require reapplication every 14–21 days. Review your active prescriptions.`,
+        detail: `Your spray log from ${noteDate(latest).slice(5)} noted a fungicide application. Most systemic fungicides require reapplication every 14–21 days. Review your active prescriptions.`,
       });
     }
   }
@@ -112,7 +124,7 @@ function deriveInsights(notes: SmartNote[], speedLogs: GreenSpeedLog[], moisture
 
 function MiniSpeedChart({ logs, target }: { logs: GreenSpeedLog[]; target: number }) {
   if (logs.length < 2) return null;
-  const data = [...logs].reverse().map(l => ({ date: l.date.slice(5), value: l.value }));
+  const data = [...logs].reverse().map(l => ({ date: (l.date ?? "").slice(5), value: typeof l.value === "number" && Number.isFinite(l.value) ? l.value : 0 }));
   return (
     <div className="h-28">
       <ResponsiveContainer width="100%" height="100%">
@@ -136,7 +148,7 @@ function MiniSpeedChart({ logs, target }: { logs: GreenSpeedLog[]; target: numbe
 
 function MiniMoistureChart({ logs }: { logs: MoistureLog[] }) {
   if (logs.length < 2) return null;
-  const data = [...logs].reverse().map(l => ({ date: l.date.slice(5), value: l.value, area: l.area }));
+  const data = [...logs].reverse().map(l => ({ date: (l.date ?? "").slice(5), value: typeof l.value === "number" && Number.isFinite(l.value) ? l.value : 0, area: l.area }));
   return (
     <div className="h-28">
       <ResponsiveContainer width="100%" height="100%">
@@ -265,7 +277,7 @@ export function NotesPage() {
         <button onClick={() => setActiveTab("greenspeed")}
           className={`rounded-xl border p-3 text-center transition-all ${activeTab === "greenspeed" ? "border-primary bg-green-50" : "border-border bg-card hover:bg-muted/50"}`}>
           <div className="text-xl font-bold tabular-nums" style={{ color: activeTab === "greenspeed" ? "var(--primary)" : "inherit" }}>
-            {latestSpeed ? `${latestSpeed.value.toFixed(1)} ft` : "—"}
+            {latestSpeed ? `${readingText(latestSpeed.value)} ft` : "—"}
           </div>
           <div className="text-xs text-muted-foreground">Last Speed</div>
         </button>
@@ -405,9 +417,9 @@ export function NotesPage() {
                         {isExpanded ? <ChevronUp size={14} className="text-muted-foreground" /> : <ChevronDown size={14} className="text-muted-foreground" />}
                       </div>
                     </button>
-                    {isExpanded && note.tags.length > 0 && (
+                    {isExpanded && noteTags(note).length > 0 && (
                       <div className="px-4 pb-3 flex flex-wrap gap-1">
-                        {note.tags.map(t => (
+                        {noteTags(note).map(t => (
                           <span key={t} className="text-xs px-1.5 py-0.5 rounded-full border border-border bg-muted">{t}</span>
                         ))}
                       </div>
@@ -442,7 +454,7 @@ export function NotesPage() {
                 <div className="text-right">
                   <div className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">Last Reading</div>
                   <div className="text-3xl font-bold tabular-nums" style={{ fontFamily: "'DM Mono', monospace", color: Math.abs(latestSpeed.value - target) <= 0.2 ? "#16a34a" : latestSpeed.value < target ? "#b5870c" : "#2980b9" }}>
-                    {latestSpeed.value.toFixed(1)} ft
+                    {readingText(latestSpeed?.value)} ft
                   </div>
                   <div className="text-xs text-muted-foreground">{latestSpeed.date} · {latestSpeed.direction.toUpperCase()}</div>
                 </div>
@@ -521,7 +533,7 @@ export function NotesPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="text-lg font-bold tabular-nums" style={{ fontFamily: "'DM Mono', monospace", color }}>
-                          {log.value.toFixed(1)} ft
+                          {readingText(log.value)} ft
                         </span>
                         <span className="text-xs font-semibold" style={{ color }}>
                           {Math.abs(diff) <= 0.2 ? "✓ On target" : diff > 0 ? `+${diff.toFixed(1)} over` : `${diff.toFixed(1)} under`}
