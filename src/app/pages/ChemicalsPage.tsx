@@ -533,7 +533,7 @@ export function ChemicalsPage() {
     return DISEASES.map(disease => {
       const matchingAreas = grassConfig.filter(config => turfMatches(config.grassType, disease));
       const matchingNotes = smartNotes.filter(note => {
-        const content = `${note.content} ${note.tags.join(" ")}`.toLowerCase();
+        const content = `${note.content ?? ""} ${(note.tags ?? []).join(" ")}`.toLowerCase();
         return note.category === "disease" &&
           disease.name.toLowerCase().split(" ").some(word => word.length > 4 && content.includes(word));
       });
@@ -575,9 +575,9 @@ export function ChemicalsPage() {
     if (!selectedDisease) return;
     const today = new Date().toISOString().slice(0, 10);
     const grasses = grassConfig.filter(g => turfMatches(g.grassType, selectedDisease));
-    const areaGrass = grassConfig.find(config => config.area.toLowerCase().includes(logArea.replace(/s$/, "")))?.grassType;
+    const areaGrass = grassConfig.find(config => (config?.area ?? "").toLowerCase().includes(logArea.replace(/s$/, "")))?.grassType;
     const relatedNote = findRelatedNotes(smartNotes, `${selectedDisease.name} ${selectedDisease.product}`, logArea, 1)[0];
-    const latestMoisture = moistureLogs.find(log => log.area.toLowerCase().includes(logArea.replace(/s$/, "")));
+    const latestMoisture = moistureLogs.find(log => (log?.area ?? "").toLowerCase().includes(logArea.replace(/s$/, "")));
     const climateContext = weather.current
       ? `Current conditions: ${weather.current.temp}°F, ${weather.current.humidity}% humidity, wind ${weather.current.windSpeed} mph.`
       : "Live weather is unavailable; verify conditions before application.";
@@ -850,7 +850,7 @@ export function ChemicalsPage() {
                   <p className="text-xs leading-relaxed" style={{ color: "var(--accent-foreground)" }}>{selectedDisease.whyThisProduct}</p>
                 </div>
                 <div className="mt-3 rounded-lg bg-background/70 p-2 text-xs" style={{ color: "var(--accent-foreground)" }}>
-                  <strong>Course fit:</strong> {turfLabel(grassConfig.find(config => config.area.toLowerCase().includes(logArea.replace(/s$/, "")))?.grassType) } · {courseSettings.climateZone?.replace("-", " ") ?? "Climate not set"} · Current humidity {weather.current?.humidity ?? "—"}%
+                  <strong>Course fit:</strong> {turfLabel(grassConfig.find(config => (config?.area ?? "").toLowerCase().includes(logArea.replace(/s$/, "")))?.grassType) } · {courseSettings.climateZone?.replace("-", " ") ?? "Climate not set"} · Current humidity {weather.current?.humidity ?? "—"}%
                 </div>
                 <div className="mt-2 text-xs text-amber-800">
                   <strong>Safety:</strong> Follow the label, wear required PPE, verify calibration, and do not apply in rain or winds above 10 mph.

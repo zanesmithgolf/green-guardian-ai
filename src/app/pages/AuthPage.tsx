@@ -1,6 +1,8 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Leaf, Eye, EyeOff, AlertCircle, Check, ArrowLeft, Shield, User } from "lucide-react";
-import { findAccount, createAccount, StoredAccount } from "../lib/storage";
+import { createAccountSession, signInAccount } from "../lib/session";
+import { isCloudConfigured, loadRuntimeConfig } from "../lib/runtime-config";
+import { StoredAccount } from "../lib/storage";
 
 interface AuthPageProps {
   initialMode?: "login" | "signup";
@@ -14,6 +16,18 @@ export function AuthPage({ initialMode = "login", onSuccess, onBack }: AuthPageP
   const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [storageNote, setStorageNote] = useState("");
+
+  useEffect(() => {
+    loadRuntimeConfig().then(config => {
+      setStorageNote(isCloudConfigured(config)
+        ? "Your account is stored with your course and opens on any device you sign in on."
+        : "Cloud sync is not configured, so this account stays in this browser only.");
+    }).catch(() => {
+      setStorageNote("Cloud sync is not configured, so this account stays in this browser only.");
+    });
+  }, []);
 
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
@@ -26,20 +40,24 @@ export function AuthPage({ initialMode = "login", onSuccess, onBack }: AuthPageP
   const [signupConfirm, setSignupConfirm] = useState("");
   const [signupAccessLevel, setSignupAccessLevel] = useState<"admin" | "staff">("admin");
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setError("");
-    const found = findAccount(loginUsername, loginPassword);
-    if (!found) {
-      setError("Incorrect username or password. Please try again.");
+    setBusy(true);
+    const result = await signInAccount(loginUsername, loginPassword);
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.error);
       return;
     }
     setSuccess(true);
-    setTimeout(() => onSuccess(false, found.username, found), 600);
+    setTimeout(() => onSuccess(result.isNew, result.account.username, result.account), 600);
   };
 
-  const handleSignup = (e: React.FormEvent) => {
+  const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setError("");
     if (!signupName || !signupEmail || !signupCourse || !signupUsername || !signupPassword) {
       setError("Please fill in all fields.");
@@ -53,22 +71,22 @@ export function AuthPage({ initialMode = "login", onSuccess, onBack }: AuthPageP
       setError("Password must be at least 6 characters.");
       return;
     }
-    const newAccount: StoredAccount = {
+    setBusy(true);
+    const result = await createAccountSession({
       username: signupUsername,
       password: signupPassword,
       name: signupName,
-      role: signupAccessLevel === "staff" ? "Staff Member" : "Superintendent",
       course: signupCourse,
       email: signupEmail,
       accessLevel: signupAccessLevel,
-    };
-    const result = createAccount(newAccount);
+    });
+    setBusy(false);
     if (!result.ok) {
-      setError(result.error ?? "Could not create account.");
+      setError(result.error);
       return;
     }
     setSuccess(true);
-    setTimeout(() => onSuccess(true, signupUsername, newAccount), 600);
+    setTimeout(() => onSuccess(true, result.account.username, result.account), 600);
   };
 
   const switchMode = (m: "login" | "signup") => {
@@ -173,11 +191,12 @@ export function AuthPage({ initialMode = "login", onSuccess, onBack }: AuthPageP
                   <AlertCircle size={14} className="flex-shrink-0" /> {error}
                 </div>
               )}
-              <button type="submit"
-                className="w-full py-3 rounded-xl text-sm font-semibold text-white transition-all hover:opacity-90"
+              <button type="submit" disabled={busy}
+                className="w-full py-3 rounded-xl text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-70"
                 style={{ background: success ? "#16a34a" : "#228B22" }}>
-                {success ? "✓ Signing you in…" : "Sign In"}
+                {success ? "✓ Signing you in…" : busy ? "Signing you in…" : "Sign In"}
               </button>
+              {storageNote && <p className="text-center text-xs text-slate-400">{storageNote}</p>}
               <p className="text-center text-xs text-slate-400">
                 Don't have an account?{" "}
                 <button type="button" onClick={() => switchMode("signup")} className="font-semibold" style={{ color: "#228B22" }}>
@@ -271,11 +290,12 @@ export function AuthPage({ initialMode = "login", onSuccess, onBack }: AuthPageP
                   <AlertCircle size={14} className="flex-shrink-0" /> {error}
                 </div>
               )}
-              <button type="submit"
-                className="w-full py-3 rounded-xl text-sm font-semibold text-white transition-all hover:opacity-90"
+              <button type="submit" disabled={busy}
+                className="w-full py-3 rounded-xl text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-70"
                 style={{ background: success ? "#16a34a" : "#228B22" }}>
-                {success ? "✓ Account created — launching app…" : "Create Account & Start Free Trial"}
+                {success ? "✓ Account created — launching app…" : busy ? "Creating your account…" : "Create Account & Start Free Trial"}
               </button>
+              {storageNote && <p className="text-center text-xs text-slate-400">{storageNote}</p>}
               <p className="text-center text-xs text-slate-400">
                 Already have an account?{" "}
                 <button type="button" onClick={() => switchMode("login")} className="font-semibold" style={{ color: "#228B22" }}>Sign in</button>

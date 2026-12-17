@@ -2,6 +2,9 @@ import React, { useMemo, useState } from "react";
 import { Users, Plus, X, Mail, Phone, Bell, Check, ChevronDown, ChevronLeft, ChevronRight, Shield, User } from "lucide-react";
 import { useApp, StaffMember, Task } from "../App";
 import { addDays, formatWeekRange, isoDate, startOfWeek } from "../utils/dates";
+import { buildScheduleMessage } from "../lib/schedule-email";
+import { requestAppEmail } from "../lib/email-client";
+import { emailAuth } from "../lib/session";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -46,7 +49,7 @@ function StaffBadge({ member }: { member: StaffMember }) {
 }
 
 export function StaffPage() {
-  const { staff, setStaff, tasks } = useApp();
+  const { staff, setStaff, tasks, accountCourse } = useApp();
   const [weekOffset, setWeekOffset] = useState(0);
   const weekStart = useMemo(() => startOfWeek(weekOffset), [weekOffset]);
   const weekDays = DAYS.map((_, index) => addDays(weekStart, index));
@@ -58,6 +61,8 @@ export function StaffPage() {
   const [showSendModal, setShowSendModal] = useState(false);
   const [sendMethod, setSendMethod] = useState<"email" | "push">("email");
   const [sent, setSent] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
   const [newMember, setNewMember] = useState({ name: "", role: "", email: "", access: "staff" as "admin" | "staff" });
 
   const addMember = () => {
@@ -72,15 +77,60 @@ export function StaffPage() {
     setShowAddModal(false);
   };
 
-  const sendSchedule = () => {
-    setTimeout(() => { setSent(true); setTimeout(() => { setSent(false); setShowSendModal(false); }, 2000); }, 800);
+  const sendSchedule = async () => {
+    if (sending) return;
+    setSendError("");
+    if (sendMethod === "push") {
+      setSendError("Push notifications are not available. Choose Email to send the schedule. Nothing was sent.");
+      return;
+    }
+    const message = buildScheduleMessage({
+      course: accountCourse || "Your course",
+      weekLabel: formatWeekRange(weekStart),
+      staff,
+      entries: schedule,
+      excludeIds: ["s1"],
+    });
+    if (message.missingEmail.length > 0) {
+      const verb = message.missingEmail.length === 1 ? "has" : "have";
+      setSendError(`${message.missingEmail.join(", ")} ${verb} no email address. Add one before sending. Nothing was sent.`);
+      return;
+    }
+    if (message.to.length === 0) {
+      setSendError("There is nobody to email. Nothing was sent.");
+      return;
+    }
+    setSending(true);
+    const auth = await emailAuth();
+    if ("error" in auth) {
+      setSending(false);
+      setSent(false);
+      setSendError(auth.error);
+      return;
+    }
+    const result = await requestAppEmail({
+      kind: "schedule",
+      to: message.to,
+      subject: `Weekly schedule — ${accountCourse || "Your course"} — ${formatWeekRange(weekStart)}`,
+      text: message.text,
+      accessToken: auth.token,
+      clientRequestId: crypto.randomUUID(),
+    });
+    setSending(false);
+    if (!result.sent) {
+      setSent(false);
+      setSendError(result.error);
+      return;
+    }
+    setSent(true);
+    setTimeout(() => { setSent(false); setShowSendModal(false); }, 2000);
   };
 
   const getMemberSchedule = (memberId: string) =>
     schedule.filter(s => s.staffId === memberId);
 
   const getMemberTasks = (memberName: string) =>
-    tasks.filter(t => t.assignedTo.includes(memberName) && t.status !== "completed");
+    tasks.filter(t => (t.assignedTo ?? []).includes(memberName) && t.status !== "completed");
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6 pb-24 lg:pb-6">
@@ -326,10 +376,13 @@ export function StaffPage() {
                 </div>
               ))}
             </div>
-            <button onClick={sendSchedule} disabled={sent}
-              className="w-full py-2 rounded-lg text-sm font-medium text-primary-foreground transition-all"
+            {sendError && (
+              <p className="text-xs leading-relaxed mb-3" style={{ color: "#dc2626" }}>{sendError}</p>
+            )}
+            <button onClick={sendSchedule} disabled={sent || sending}
+              className="w-full py-2 rounded-lg text-sm font-medium text-primary-foreground transition-all disabled:opacity-70"
               style={{ background: sent ? "#16a34a" : "var(--primary)" }}>
-              {sent ? "✓ Sent!" : `Send via ${sendMethod === "email" ? "Email" : "Push Notification"}`}
+              {sent ? "✓ Sent!" : sending ? "Sending..." : `Send via ${sendMethod === "email" ? "Email" : "Push Notification"}`}
             </button>
           </div>
         </div>

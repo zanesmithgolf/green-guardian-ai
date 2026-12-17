@@ -110,7 +110,7 @@ export function CalendarPage() {
   const toggleAssignee = (name: string) => {
     setForm(current => ({
       ...current,
-      assignedTo: current.assignedTo.includes(name)
+      assignedTo: (current.assignedTo ?? []).includes(name)
         ? current.assignedTo.filter(person => person !== name)
         : [...current.assignedTo, name],
     }));
@@ -480,7 +480,7 @@ export function CalendarPage() {
                   {staff.map(member => (
                     <label key={member.id} className="flex items-center gap-2 rounded-lg border border-border p-2 text-sm">
                       <Checkbox
-                        checked={form.assignedTo.includes(member.name)}
+                        checked={(form.assignedTo ?? []).includes(member.name)}
                         onCheckedChange={() => toggleAssignee(member.name)}
                       />
                       <span>

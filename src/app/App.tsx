@@ -1,5 +1,9 @@
-import React, { useState, useEffect, createContext, useContext } from "react";
+import React, { useState, useEffect, createContext, useContext, useRef } from "react";
 import { loadUserData, saveUserData, seedHalIfNeeded, StoredAccount, CourseLocation, DEFAULT_LOCATION, UNSET_LOCATION } from "./lib/storage";
+import { pullCloudDocuments, pushCloudDocuments, restoreCloudSession, signOutCloud } from "./lib/session";
+import { planDocumentSync, readStoredDocuments, type UserDocuments } from "./lib/user-documents";
+import { normalizeDocumentValue, normalizeUserDocuments } from "./lib/normalize-documents";
+import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { migrateGrassConfig } from "./lib/turfgrass";
 import { useWeather, WeatherDataWithRefresh } from "./hooks/useWeather";
 import {
@@ -347,8 +351,44 @@ const navItems: { id: Page; label: string; icon: React.ElementType }[] = [
 // ── Routing shell ─────────────────────────────────────────────────────────────
 
 export default function App() {
-  const [view, setView] = useState<AppView>("landing");
+  const [view, setView] = useState<AppView | "booting">("booting");
   const [activeAccount, setActiveAccount] = useState<{ account: StoredAccount; isNew: boolean } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    restoreCloudSession()
+      .then(account => {
+        if (cancelled) return;
+        if (account) {
+          setActiveAccount({ account, isNew: false });
+          setView("app");
+          return;
+        }
+        setView(current => current === "booting" ? "landing" : current);
+      })
+      .catch(() => {
+        if (!cancelled) setView(current => current === "booting" ? "landing" : current);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  const leaveApp = () => {
+    void signOutCloud().finally(() => {
+      setActiveAccount(null);
+      setView("landing");
+      window.scrollTo(0, 0);
+    });
+  };
+
+  if (view === "booting") {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-white">
+        <p className="text-sm font-semibold" style={{ fontFamily: "'Libre Baskerville', serif", color: "#228B22" }}>
+          Green Guardian AI
+        </p>
+      </div>
+    );
+  }
 
   if (view === "landing") return (
     <>
@@ -385,25 +425,14 @@ export default function App() {
 
   if (view === "app" && activeAccount) {
     const isStaff = activeAccount.account.accessLevel === "staff";
-    if (isStaff) {
-      return (
-        <AppShell
-          key={activeAccount.account.username}
-          account={activeAccount.account}
-          isNewUser={activeAccount.isNew}
-          startPage="calendar"
-          onGoToLanding={() => { setActiveAccount(null); setView("landing"); window.scrollTo(0, 0); }}
-          staffOnly
-        />
-      );
-    }
     return (
       <AppShell
         key={activeAccount.account.username}
         account={activeAccount.account}
         isNewUser={activeAccount.isNew}
-        startPage="dashboard"
-        onGoToLanding={() => { setActiveAccount(null); setView("landing"); window.scrollTo(0, 0); }}
+        startPage={isStaff ? "calendar" : "dashboard"}
+        onGoToLanding={leaveApp}
+        staffOnly={isStaff}
       />
     );
   }
@@ -412,6 +441,24 @@ export default function App() {
 }
 
 // ── App shell ─────────────────────────────────────────────────────────────────
+
+function CloudSyncNotice({ phase }: { phase: "local" | "loading" | "ready" | "error" }) {
+  if (phase === "loading") {
+    return (
+      <div className="fixed inset-0 z-[70] flex items-center justify-center bg-background/80">
+        <p className="text-sm font-medium">Loading your course data…</p>
+      </div>
+    );
+  }
+  if (phase === "error") {
+    return (
+      <div className="fixed top-14 lg:top-0 left-0 lg:left-60 right-0 z-[60] px-4 py-2 text-sm" style={{ background: "#fef2f2", color: "#991b1b" }}>
+        Cloud data did not load. You can keep working on this device. Reload the page to try the cloud connection again.
+      </div>
+    );
+  }
+  return null;
+}
 
 interface AppShellProps {
   account: StoredAccount;
@@ -438,25 +485,28 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
   });
 
   const [activePage, setActivePage] = useState<Page>(startPage);
-  const [showOnboarding, setShowOnboarding] = useState(isNewUser);
+  const [showOnboarding, setShowOnboarding] = useState(isNewUser && !account.userId);
   const [showTour, setShowTour] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const cloudUserId = account.userId ?? null;
+  const [cloudPhase, setCloudPhase] = useState<"local" | "loading" | "ready" | "error">(cloudUserId ? "loading" : "local");
+  const lastCloudError = useRef("");
 
-  const [tasks, setTasks]                       = useState<Task[]>(() => loadUserData(u, "tasks", isHal ? INITIAL_TASKS : EMPTY_TASKS));
-  const [notices, setNotices]                   = useState<Notice[]>(() => loadUserData(u, "notices", isHal ? INITIAL_NOTICES : EMPTY_NOTICES));
-  const [staff, setStaff]                       = useState<StaffMember[]>(() => loadUserData(u, "staff", isHal ? INITIAL_STAFF : EMPTY_STAFF));
-  const [prescriptions, setPrescriptions]       = useState<Prescription[]>(() => loadUserData(u, "prescriptions", isHal ? INITIAL_PRESCRIPTIONS : EMPTY_PRESCRIPTIONS));
-  const [chemicalApplications, setChemicalApplications] = useState<ChemicalApplication[]>(() => loadUserData(u, "chemicalApplications", []));
-  const [budgetEntries, setBudgetEntries]       = useState<BudgetEntry[]>(() => loadUserData(u, "budgetEntries", isHal ? INITIAL_BUDGET_ENTRIES : EMPTY_BUDGET_ENTRIES));
-  const [grassConfig, setGrassConfig]           = useState<GrassConfig[]>(() => migrateGrassConfig(loadUserData(u, "grassConfig", isHal ? INITIAL_GRASS_CONFIG : EMPTY_GRASS_CONFIG)));
-  const [annualBudget, setAnnualBudget]         = useState<number>(() => loadUserData(u, "annualBudget", isHal ? 180000 : 0));
-  const [courseSettings, setCourseSettings]     = useState<CourseSettings>(() => loadUserData(u, "courseSettings", DEFAULT_CS));
-  const [events, setEvents]                     = useState<CourseEvent[]>(() => loadUserData(u, "events", []));
-  const [weeklyRounds, setWeeklyRounds]         = useState<number>(() => loadUserData(u, "weeklyRounds", 350));
-  const [courseLocation, setCourseLocation]     = useState<CourseLocation>(() => loadUserData(u, "courseLocation", isHal ? DEFAULT_LOCATION : UNSET_LOCATION));
-  const [smartNotes, setSmartNotes]             = useState<SmartNote[]>(() => loadUserData(u, "smartNotes", isHal ? INITIAL_SMART_NOTES : []));
-  const [greenSpeedLogs, setGreenSpeedLogs]     = useState<GreenSpeedLog[]>(() => loadUserData(u, "greenSpeedLogs", isHal ? INITIAL_SPEED_LOGS : []));
-  const [moistureLogs, setMoistureLogs]         = useState<MoistureLog[]>(() => loadUserData(u, "moistureLogs", isHal ? INITIAL_MOISTURE_LOGS : []));
+  const [tasks, setTasks]                       = useState<Task[]>(() => normalizeDocumentValue("tasks", loadUserData(u, "tasks", isHal ? INITIAL_TASKS : EMPTY_TASKS), isHal ? INITIAL_TASKS : EMPTY_TASKS) as Task[]);
+  const [notices, setNotices]                   = useState<Notice[]>(() => normalizeDocumentValue("notices", loadUserData(u, "notices", isHal ? INITIAL_NOTICES : EMPTY_NOTICES), isHal ? INITIAL_NOTICES : EMPTY_NOTICES) as Notice[]);
+  const [staff, setStaff]                       = useState<StaffMember[]>(() => normalizeDocumentValue("staff", loadUserData(u, "staff", isHal ? INITIAL_STAFF : EMPTY_STAFF), isHal ? INITIAL_STAFF : EMPTY_STAFF) as StaffMember[]);
+  const [prescriptions, setPrescriptions]       = useState<Prescription[]>(() => normalizeDocumentValue("prescriptions", loadUserData(u, "prescriptions", isHal ? INITIAL_PRESCRIPTIONS : EMPTY_PRESCRIPTIONS), isHal ? INITIAL_PRESCRIPTIONS : EMPTY_PRESCRIPTIONS) as Prescription[]);
+  const [chemicalApplications, setChemicalApplications] = useState<ChemicalApplication[]>(() => normalizeDocumentValue("chemicalApplications", loadUserData(u, "chemicalApplications", []), []) as ChemicalApplication[]);
+  const [budgetEntries, setBudgetEntries]       = useState<BudgetEntry[]>(() => normalizeDocumentValue("budgetEntries", loadUserData(u, "budgetEntries", isHal ? INITIAL_BUDGET_ENTRIES : EMPTY_BUDGET_ENTRIES), isHal ? INITIAL_BUDGET_ENTRIES : EMPTY_BUDGET_ENTRIES) as BudgetEntry[]);
+  const [grassConfig, setGrassConfig]           = useState<GrassConfig[]>(() => migrateGrassConfig(normalizeDocumentValue("grassConfig", loadUserData(u, "grassConfig", isHal ? INITIAL_GRASS_CONFIG : EMPTY_GRASS_CONFIG), isHal ? INITIAL_GRASS_CONFIG : EMPTY_GRASS_CONFIG) as GrassConfig[]));
+  const [annualBudget, setAnnualBudget]         = useState<number>(() => normalizeDocumentValue("annualBudget", loadUserData(u, "annualBudget", isHal ? 180000 : 0), isHal ? 180000 : 0) as number);
+  const [courseSettings, setCourseSettings]     = useState<CourseSettings>(() => normalizeDocumentValue("courseSettings", loadUserData(u, "courseSettings", DEFAULT_CS)) as CourseSettings);
+  const [events, setEvents]                     = useState<CourseEvent[]>(() => normalizeDocumentValue("events", loadUserData(u, "events", []), []) as CourseEvent[]);
+  const [weeklyRounds, setWeeklyRounds]         = useState<number>(() => normalizeDocumentValue("weeklyRounds", loadUserData(u, "weeklyRounds", 350), 350) as number);
+  const [courseLocation, setCourseLocation]     = useState<CourseLocation>(() => normalizeDocumentValue("courseLocation", loadUserData(u, "courseLocation", isHal ? DEFAULT_LOCATION : UNSET_LOCATION), isHal ? DEFAULT_LOCATION : UNSET_LOCATION) as CourseLocation);
+  const [smartNotes, setSmartNotes]             = useState<SmartNote[]>(() => normalizeDocumentValue("smartNotes", loadUserData(u, "smartNotes", isHal ? INITIAL_SMART_NOTES : []), isHal ? INITIAL_SMART_NOTES : []) as SmartNote[]);
+  const [greenSpeedLogs, setGreenSpeedLogs]     = useState<GreenSpeedLog[]>(() => normalizeDocumentValue("greenSpeedLogs", loadUserData(u, "greenSpeedLogs", isHal ? INITIAL_SPEED_LOGS : []), isHal ? INITIAL_SPEED_LOGS : []) as GreenSpeedLog[]);
+  const [moistureLogs, setMoistureLogs]         = useState<MoistureLog[]>(() => normalizeDocumentValue("moistureLogs", loadUserData(u, "moistureLogs", isHal ? INITIAL_MOISTURE_LOGS : []), isHal ? INITIAL_MOISTURE_LOGS : []) as MoistureLog[]);
 
   const weather = useWeather(courseLocation.lat, courseLocation.lon);
 
@@ -475,6 +525,78 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
   useEffect(() => { saveUserData(u, "smartNotes", smartNotes); }, [smartNotes, u]);
   useEffect(() => { saveUserData(u, "greenSpeedLogs", greenSpeedLogs); }, [greenSpeedLogs, u]);
   useEffect(() => { saveUserData(u, "moistureLogs", moistureLogs); }, [moistureLogs, u]);
+
+  useEffect(() => {
+    if (!cloudUserId) return;
+    let cancelled = false;
+    (async () => {
+      const remote = await pullCloudDocuments(cloudUserId);
+      if (cancelled) return;
+      if ("error" in remote) {
+        setCloudPhase("error");
+        toast.error("Could not load your course data from the cloud", {
+          description: `${remote.error} Changes on this device stay here until the connection succeeds.`,
+        });
+        return;
+      }
+      const local = normalizeUserDocuments(readStoredDocuments(u, localStorage));
+      const plan = planDocumentSync(local, remote.docs);
+      applyCloudDocuments(plan.hydrate);
+      if (Object.keys(plan.upload).length > 0) {
+        const pushed = await pushCloudDocuments(cloudUserId, plan.upload);
+        if (!pushed.ok && !cancelled) {
+          toast.error("Could not copy this device's saved data to the cloud", { description: pushed.error });
+        }
+      }
+      if (!cancelled) {
+        setCloudPhase("ready");
+        if (isNewUser) setShowOnboarding(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [cloudUserId, u, isNewUser]);
+
+  useEffect(() => {
+    if (cloudPhase !== "ready" || !cloudUserId) return;
+    const docs: UserDocuments = {
+      tasks, notices, staff, prescriptions, chemicalApplications, budgetEntries,
+      grassConfig, annualBudget, courseSettings, events, weeklyRounds, courseLocation,
+      smartNotes, greenSpeedLogs, moistureLogs,
+    };
+    const timer = window.setTimeout(() => {
+      void pushCloudDocuments(cloudUserId, docs).then(result => {
+        if (!result.ok && lastCloudError.current !== result.error) {
+          lastCloudError.current = result.error;
+          toast.error("Changes were not saved to the cloud", { description: result.error });
+        }
+        if (result.ok) lastCloudError.current = "";
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [
+    cloudPhase, cloudUserId, tasks, notices, staff, prescriptions, chemicalApplications,
+    budgetEntries, grassConfig, annualBudget, courseSettings, events, weeklyRounds,
+    courseLocation, smartNotes, greenSpeedLogs, moistureLogs,
+  ]);
+
+  function applyCloudDocuments(docs: UserDocuments) {
+    const normalized = normalizeUserDocuments(docs);
+    if ("tasks" in normalized) setTasks(normalized.tasks as Task[]);
+    if ("notices" in normalized) setNotices(normalized.notices as Notice[]);
+    if ("staff" in normalized) setStaff(normalized.staff as StaffMember[]);
+    if ("prescriptions" in normalized) setPrescriptions(normalized.prescriptions as Prescription[]);
+    if ("chemicalApplications" in normalized) setChemicalApplications(normalized.chemicalApplications as ChemicalApplication[]);
+    if ("budgetEntries" in normalized) setBudgetEntries(normalized.budgetEntries as BudgetEntry[]);
+    if ("grassConfig" in normalized) setGrassConfig(migrateGrassConfig(normalized.grassConfig as GrassConfig[]));
+    if ("annualBudget" in normalized) setAnnualBudget(normalized.annualBudget as number);
+    if ("courseSettings" in normalized) setCourseSettings(normalized.courseSettings as CourseSettings);
+    if ("events" in normalized) setEvents(normalized.events as CourseEvent[]);
+    if ("weeklyRounds" in normalized) setWeeklyRounds(normalized.weeklyRounds as number);
+    if ("courseLocation" in normalized) setCourseLocation(normalized.courseLocation as CourseLocation);
+    if ("smartNotes" in normalized) setSmartNotes(normalized.smartNotes as SmartNote[]);
+    if ("greenSpeedLogs" in normalized) setGreenSpeedLogs(normalized.greenSpeedLogs as GreenSpeedLog[]);
+    if ("moistureLogs" in normalized) setMoistureLogs(normalized.moistureLogs as MoistureLog[]);
+  }
 
   const navigateTo = (page: Page) => { setActivePage(page); setSidebarOpen(false); window.scrollTo(0, 0); };
   const goToLanding = onGoToLanding;
@@ -518,12 +640,15 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
   if (staffOnly) {
     return (
       <AppContext.Provider value={ctx}>
+        <CloudSyncNotice phase={cloudPhase} />
         <Toaster position="top-right" />
-        <StaffDailyView
-          staffName={account.name}
-          courseName={account.course}
-          onSignOut={onGoToLanding}
-        />
+        <PageErrorBoundary resetKey="staff">
+          <StaffDailyView
+            staffName={account.name}
+            courseName={account.course}
+            onSignOut={onGoToLanding}
+          />
+        </PageErrorBoundary>
         {showOnboarding && <OnboardingWizard account={account} onComplete={() => setShowOnboarding(false)} />}
       </AppContext.Provider>
     );
@@ -531,6 +656,7 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
 
   return (
     <AppContext.Provider value={ctx}>
+      <CloudSyncNotice phase={cloudPhase} />
       <div className="min-h-screen bg-background font-sans" style={{ fontFamily: "'Inter', sans-serif" }}>
         <Toaster position="top-right" />
 
@@ -608,7 +734,9 @@ function AppShell({ account, isNewUser, startPage = "dashboard", onGoToLanding, 
         </header>
 
         <main className="lg:pl-60 pt-14 lg:pt-0 min-h-screen">
-          {renderPage()}
+          <PageErrorBoundary resetKey={activePage}>
+            {renderPage()}
+          </PageErrorBoundary>
         </main>
 
         {/* Mobile bottom nav */}
